@@ -601,11 +601,11 @@ def settle(auction: Auction, row: Any, qty: Decimal, rate: Decimal) -> settlemen
 	def make() -> settlement.Settlement:
 		made, document = settlement.create(auction, row.customer, qty, rate)
 		if row.hold_status == AUTHORIZED:
-			amount = min(money(row.hold_amount), money(document.grand_total))
+			amount = min(money(row.hold_amount), money(settlement.payable(document)))
 			transaction_id = holds.capture(auction, row.hold_reference, amount)
 			settlement.book_payment(auction, made, amount, transaction_id)
 			frappe.db.set_value("Auction Bid", row.name, "hold_status", CAPTURED)
-		settlement.request_payment(auction, made)
+		settlement.request_payment(auction, made, row.bidder)
 		return made
 
 	return _as_administrator(make)

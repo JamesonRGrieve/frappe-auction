@@ -597,6 +597,120 @@ class TestSettleAs(AuctionTestCase):
 		self.assertEqual(frappe.db.get_value("Sales Invoice", state["sales_invoice"], "docstatus"), 1)
 
 
+def payment_requests(reference: str) -> list[Any]:
+	return frappe.get_all(
+		"Payment Request",
+		filters={"reference_name": reference, "docstatus": 1},
+		fields=["name", "grand_total", "email_to", "status", "payment_gateway_account", "make_sales_invoice"],
+	)
+
+
+OUTGOING = "_Test Auction Outgoing"
+
+
+def ensure_outgoing_email_account() -> None:
+	"""The site's default outgoing account; Email Account skips its SMTP check in tests."""
+	if not frappe.db.exists("Email Account", OUTGOING):
+		frappe.get_doc(
+			{
+				"doctype": "Email Account",
+				"email_account_name": OUTGOING,
+				"email_id": "auction-outgoing@example.com",
+				"smtp_server": "smtp.example.com",
+				"enable_outgoing": 1,
+				"default_outgoing": 1,
+			}
+		).insert(ignore_permissions=True)
+	set_outgoing(True)
+
+
+def set_outgoing(enabled: bool) -> None:
+	frappe.db.set_value("Email Account", OUTGOING, {"enable_outgoing": int(enabled), "default_outgoing": int(enabled)})
+	frappe.db.commit()
+	# Frappe keeps the outgoing account it found for the rest of the process.
+	frappe.local.outgoing_email_account = {}
+
+
+def emailed_to(request: str) -> list[str]:
+	"""Who the queued payment emails for a Payment Request go to."""
+	queued = frappe.get_all(
+		"Email Queue", filters={"reference_doctype": "Payment Request", "reference_name": request}, pluck="name"
+	)
+	if not queued:
+		return []
+	return frappe.get_all("Email Queue Recipient", filters={"parent": ["in", queued]}, pluck="recipient")
+
+
+class TestPaymentRequest(AuctionTestCase):
+	def setUp(self) -> None:
+		super().setUp()
+		ensure_outgoing_email_account()
+
+	def test_a_site_without_outgoing_email_still_settles_and_logs_it(self) -> None:
+		set_outgoing(False)
+		auction = self.make(rules.ENGLISH, payment_gateway_account=ensure_gateway_account())
+		self.bid(auction, "ann", "40")
+		engine.close(auction.name, self.now + 2 * HOUR)
+		auction = self.reload(auction)
+		self.assertEqual(auction.status, engine.SOLD)
+		[request] = payment_requests(auction.sales_order)
+		self.assertEqual(emailed_to(request.name), [])
+		self.assertTrue(
+			frappe.db.exists("Error Log", {"reference_doctype": "Payment Request", "reference_name": request.name})
+		)
+
+	def test_an_after_close_win_with_a_gateway_asks_the_buyer_to_pay(self) -> None:
+		account = ensure_gateway_account()
+		auction = self.make(rules.ENGLISH, payment_gateway_account=account)
+		self.bid(auction, "ann", "40")
+		engine.close(auction.name, self.now + 2 * HOUR)
+		order = self.order(self.reload(auction).sales_order)
+		[request] = payment_requests(order.name)
+		self.assertEqual(request.email_to, user("ann"))
+		self.assertEqual((request.grand_total, request.status), (order.grand_total, "Requested"))
+		self.assertEqual(request.payment_gateway_account, account)
+		self.assertEqual(request.make_sales_invoice, 1)
+		self.assertEqual(emailed_to(request.name), [user("ann")])
+		self.assertNotEqual(frappe.local.response.get("type"), "redirect")
+
+	def test_an_invoiced_win_is_not_invoiced_again_when_paid(self) -> None:
+		auction = self.make(rules.ENGLISH, payment_gateway_account=ensure_gateway_account(), settle_as="Sales Invoice")
+		self.bid(auction, "ann", "40")
+		engine.close(auction.name, self.now + 2 * HOUR)
+		[request] = payment_requests(self.reload(auction).sales_invoice)
+		self.assertEqual((request.email_to, request.make_sales_invoice), (user("ann"), 0))
+		self.assertEqual(emailed_to(request.name), [user("ann")])
+
+	def test_a_win_without_a_gateway_asks_for_nothing(self) -> None:
+		auction = self.make(rules.ENGLISH)
+		self.bid(auction, "ann", "40")
+		engine.close(auction.name, self.now + 2 * HOUR)
+		self.assertEqual(payment_requests(self.reload(auction).sales_order), [])
+
+	def test_a_held_win_is_asked_only_for_what_the_hold_didnt_cover(self) -> None:
+		gateway = FakeGateway()
+		account = ensure_gateway_account()
+		with patch("auction.holds.provider_for", return_value=gateway):
+			auction = self.make(
+				rules.ENGLISH,
+				payment_timing=engine.AUTHORIZE_AT_BID,
+				payment_gateway_account=account,
+				taxes_and_charges=TAX_TEMPLATE,
+			)
+			# A hold for the start price alone; the tax on top is left to pay.
+			self.bid(auction, "ann", "10")
+			row = frappe.get_all("Auction Bid", filters={"auction": auction.name}, pluck="name")[0]
+			engine.hold_authorized(row, "ref-ann", self.now)
+			engine.close(auction.name, self.now + 2 * HOUR)
+		order = self.order(self.reload(auction).sales_order)
+		self.assertEqual(gateway.captured, [("ref-ann", 10.0)])
+		self.assertGreater(order.grand_total, 10)
+		[request] = payment_requests(order.name)
+		self.assertEqual(emailed_to(request.name), [user("ann")])
+		# ERPNext bills the rounded total when rounding is on.
+		self.assertAlmostEqual(request.grand_total, (order.rounded_total or order.grand_total) - 10)
+
+
 class TestOpenAndClose(AuctionTestCase):
 	def test_bids_are_refused_outside_the_auction_and_from_guests(self) -> None:
 		auction = self.make(rules.ENGLISH)

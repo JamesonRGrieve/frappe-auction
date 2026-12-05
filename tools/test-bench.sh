@@ -19,7 +19,8 @@
 # Settings: BENCH_PREFIX (names, default frappe-auction-test), BENCH_PORT_BASE (default 48500: MariaDB, Redis,
 # desk), BENCH_PODMAN_ROOT (default /tmp/$BENCH_PREFIX), BENCH_IMAGES (colon-separated `podman load` archives,
 # or published set directories whose every *.tar is loaded), BENCH_ERPNEXT_IMAGE (default the official ERPNext
-# image). On the runners, prod parity is the sets /var/cache/runner/images/mariadb-11.8-redis-7 and
+# image), BENCH_CGROUPS (podman's --cgroups, default enabled; split inside a memory-capped scope). On the
+# runners, prod parity is the sets /var/cache/runner/images/mariadb-11.8-redis-7 and
 # /var/cache/runner/images/erpnext-v16.50.0-frappe-v16.51.1-payments-cca07d9, with
 # BENCH_ERPNEXT_IMAGE=localhost/erpnext-prod:v16.50.0-f2871914-pcca07d9.
 main() {
@@ -51,6 +52,10 @@ main() {
 	pod() {
 		podman --root "$podman_root/storage" --runroot "$podman_root/run" "$@"
 	}
+
+	# BENCH_CGROUPS=split keeps the containers in the caller's cgroup, so a memory-capped scope
+	# (systemd-run --user --scope -p MemoryMax=…) caps MariaDB, Redis and the bench too.
+	local -a run_opts=(--network host --cgroups "${BENCH_CGROUPS:-enabled}")
 
 	in_bench() {
 		pod exec -i -w /home/frappe/frappe-bench "$bench" "$@"
@@ -99,13 +104,13 @@ main() {
 				done
 			done
 		fi
-		pod run -d --name "$db" --network host -e MARIADB_ROOT_PASSWORD="$db_root_password" "$db_image" \
+		pod run -d --name "$db" "${run_opts[@]}" -e MARIADB_ROOT_PASSWORD="$db_root_password" "$db_image" \
 			--port="$db_port" --bind-address=127.0.0.1 \
 			--character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci \
 			--skip-character-set-client-handshake >/dev/null
-		pod run -d --name "$redis" --network host "$redis_image" \
+		pod run -d --name "$redis" "${run_opts[@]}" "$redis_image" \
 			redis-server --port "$redis_port" --bind 127.0.0.1 --save "" >/dev/null
-		pod run -d --name "$bench" --network host --entrypoint sleep "$erpnext_image" infinity >/dev/null
+		pod run -d --name "$bench" "${run_opts[@]}" --entrypoint sleep "$erpnext_image" infinity >/dev/null
 		local attempt
 		for attempt in $(seq "$db_ready_attempts"); do
 			if pod exec "$db" mariadb-admin ping -h 127.0.0.1 -P "$db_port" --protocol=tcp -uroot \

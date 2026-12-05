@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 import frappe
+from frappe import _
 from frappe.utils import flt, nowdate
 
 SALES_ORDER = "Sales Order"
@@ -81,26 +82,68 @@ def book_payment(auction: Any, settlement: Settlement, amount: Decimal, transact
 	return entry.name
 
 
+def payable(document: Any) -> float:
+	"""What the buyer owes for a sale document: its rounded total when rounding is on, as ERPNext bills it."""
+	return flt(document.get("rounded_total")) or flt(document.get("grand_total"))
+
+
 def outstanding(settlement: Settlement) -> float:
 	if settlement.doctype == SALES_INVOICE:
 		return flt(frappe.db.get_value(SALES_INVOICE, settlement.name, "outstanding_amount"))
-	grand_total, advance = frappe.db.get_value(SALES_ORDER, settlement.name, ["grand_total", "advance_paid"])
-	return flt(grand_total) - flt(advance)
+	order = frappe.db.get_value(
+		SALES_ORDER, settlement.name, ["rounded_total", "grand_total", "advance_paid"], as_dict=True
+	)
+	return payable(order) - flt(order.advance_paid)
 
 
-def request_payment(auction: Any, settlement: Settlement) -> str | None:
-	"""A Payment Request emailed to the buyer for what is still owed, when the auction names a gateway."""
+def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> str | None:
+	"""A Payment Request for what is still owed, emailed to the buyer, when the auction names a gateway."""
 	if not auction.payment_gateway_account or outstanding(settlement) <= 0:
 		return None
 	from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
 
+	# Not order_type="Shopping Cart": that is the webshop checkout's mode, which also commits and turns the
+	# current HTTP response into a redirect to the gateway. ERPNext's own email is muted because it renders the
+	# order as a PDF attachment inside the submit, so a print failure would fail the settlement;
+	# email_payment_request sends the same message without it.
 	request = make_payment_request(
 		dt=settlement.doctype,
 		dn=settlement.name,
 		payment_gateway_account=auction.payment_gateway_account,
 		submit_doc=1,
-		mute_email=0,
-		order_type="Shopping Cart",
+		mute_email=1,
+		recipient_id=buyer_email,
+		# A paid order is invoiced, as the webshop's are; an invoice is already one.
+		make_sales_invoice=int(settlement.doctype == SALES_ORDER),
 		return_doc=1,
 	)
+	email_payment_request(request)
 	return request.name
+
+
+def email_payment_request(request: Any) -> None:
+	"""The gateway account's payment message, with its link, queued to the Payment Request's recipient. Settlement
+	runs as Administrator, so ERPNext's default recipient (the order's owner) would be Administrator."""
+	message = request.get_message() or _("Please pay {0} {1} for {2} {3}: {4}").format(
+		request.currency,
+		request.grand_total,
+		request.reference_doctype,
+		request.reference_name,
+		request.payment_url or "",
+	)
+	try:
+		frappe.sendmail(
+			recipients=[request.email_to],
+			subject=request.subject or _("Payment for {0}").format(request.reference_name),
+			message=message,
+			reference_doctype=request.doctype,
+			reference_name=request.name,
+		)
+	except frappe.OutgoingEmailError:
+		# The sale and its Payment Request stand; the missing email is an Error Log for staff to act on.
+		frappe.log_error(
+			title=_("Auction payment email not sent"),
+			message=frappe.get_traceback(),
+			reference_doctype=request.doctype,
+			reference_name=request.name,
+		)

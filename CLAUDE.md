@@ -4,7 +4,8 @@ AGPL-3.0-or-later Frappe v16 app (Python 3.14): English, Dutch and sealed-bid au
 with its own web page, settled into submitted Sales Orders. Standards live in the SOP collectives (Zephyrex SOP
 → *Agent Operating Standards*); this file holds only what is specific to this repo. Card: Zephyrex Software #423.
 
-**Not deployed anywhere.** Which site and store get it first is the operator's call.
+Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app extension 316 on SI 188, and card
+423 records what's live. Where it goes next is the operator's call.
 
 ## Model
 
@@ -33,6 +34,15 @@ with its own web page, settled into submitted Sales Orders. Standards live in th
   (`BENCH_IMAGES=/var/cache/runner/images/mariadb-11.8-redis-7:/var/cache/runner/images/erpnext-v16.50.0-frappe-v16.51.1-payments-cca07d9`,
   `BENCH_ERPNEXT_IMAGE=localhost/erpnext-prod:v16.50.0-f2871914-pcca07d9`: prod's frappe, erpnext and payments
   pins); this card owns both sets. Runner jobs follow
-  the Build Runner Budget (15-minute cap, BUILD START/DONE to the slot manager).
+  the Build Runner Budget (BUILD START with an expected duration and BUILD DONE to Chief of Staff). Another app's
+  working tree installs first with `BENCH_EXTRA_APPS=name=path` (the store tests need `webshop`).
+- `tools/check.sh` is the pre-commit hook (`git config core.hooksPath .githooks`) and CI: ruff plus the pure tests.
+- `settle()` runs as Administrator, so anything ERPNext addresses to a document's owner (a Payment Request's
+  email) must name the buyer explicitly. Never pass `order_type="Shopping Cart"` to `make_payment_request`: that
+  is the webshop checkout's mode, which mutes the email, commits and turns the current response into a redirect.
+  ERPNext's own Payment Request email renders a PDF inside the submit, so it is muted and
+  `settlement.email_payment_request` queues the message instead.
+- Runner jobs run in a `systemd-run --user --scope -p MemoryMax=…` with `BENCH_CGROUPS=split`, so the containers
+  count against the cap. Split moves the caller into a nested `runtime/` cgroup: read the scope before `up`.
 - `tests/test_engine.py` runs on the real ERPNext test DB. `open_and_close_due` commits, so tests use their own
   lot item and clear its auctions in `setUp`. Engine calls take `now` so tests set the clock.

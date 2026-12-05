@@ -79,11 +79,13 @@ the next minute settles it.
 ## Testing
 
 ```sh
-python3 -m unittest auction.tests.test_rules      # the pure rules, no bench
+tools/check.sh                                     # ruff and the pure tests (rules, gateway adapters), no bench
 BENCH_IMAGES=<dir> tools/test-bench.sh up          # a throwaway ERPNext v16 bench in rootless podman
 tools/test-bench.sh test                           # the whole suite, on the working tree as it is now
 tools/test-bench.sh down
 ```
+
+`git config core.hooksPath .githooks` makes `tools/check.sh` the pre-commit hook; CI runs it on every push.
 
 The bench installs the `payments` app (version-16) when the image lacks it. Run the bench on a build runner,
 never a desktop. `BENCH_PORT_BASE` picks the three ports it uses (MariaDB, Redis,
@@ -95,8 +97,6 @@ podman pulls the images itself.
 
 ## Not done yet
 
-- The Payment Request path (After Close with a gateway) isn't exercised by a test; holds are, against an
-  in-memory gateway.
 - Holds by gateway: Stripe, Braintree, PayPal and Razorpay through this app's adapters (`auction/gateways/`);
   Square and Helcim through their own apps (frappe-payment-square, frappe-payment-helcim). M-Pesa and GoCardless
   can't hold. Paymob needs a separate Auth/Capture integration and Paytm its enterprise pre-auth before an adapter.
