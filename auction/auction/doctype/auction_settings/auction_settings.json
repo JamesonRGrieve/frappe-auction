@@ -1,0 +1,58 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 08:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "The Email Templates for the emails auctions send. Leave one empty to use the template the app ships.",
+ "field_order": [
+  "payment_request_template",
+  "offer_declined_template"
+ ],
+ "fields": [
+  {
+   "fieldname": "payment_request_template",
+   "fieldtype": "Link",
+   "label": "Payment Request Email",
+   "options": "Email Template",
+   "description": "Sent to a winner with the link to pay. Context: doc (the order or invoice), payment_request, payment_url. Empty: Auction Payment Request."
+  },
+  {
+   "fieldname": "offer_declined_template",
+   "fieldtype": "Link",
+   "label": "Offer Declined Email",
+   "options": "Email Template",
+   "description": "Sent when a pending Best Offer is declined by staff or because the lot sold. Context: doc (the Auction Bid), auction, auction_url. Empty: Auction Offer Declined."
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-09 08:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Auction",
+ "name": "Auction Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Sales Manager",
+   "write": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

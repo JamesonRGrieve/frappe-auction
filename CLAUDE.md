@@ -1,7 +1,8 @@
 # frappe-auction — Agent Operating Guide
 
 AGPL-3.0-or-later Frappe v16 app (Python 3.14): English, Dutch and sealed-bid auctions for ERPNext items, each
-with its own web page, settled into submitted Sales Orders. Standards live in the SOP collectives (Zephyrex SOP
+with its own web page, settled into submitted Sales Orders. It lives on Forgejo as Zephyrex/frappe-auction
+(`origin`); the `github` remote is a no-push mirror. Standards live in the SOP collectives (Zephyrex SOP
 → *Agent Operating Standards*); this file holds only what is specific to this repo. Card: Zephyrex Software #423.
 
 Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app extension 316 on SI 188, and card
@@ -41,8 +42,13 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
   email) must name the buyer explicitly. Never pass `order_type="Shopping Cart"` to `make_payment_request`: that
   is the webshop checkout's mode, which mutes the email, commits and turns the current response into a redirect.
   ERPNext's own Payment Request email renders a PDF inside the submit, so it is muted and
-  `settlement.email_payment_request` queues the message instead.
-- Runner jobs run in a `systemd-run --user --scope -p MemoryMax=…` with `BENCH_CGROUPS=split`, so the containers
-  count against the cap. Split moves the caller into a nested `runtime/` cgroup: read the scope before `up`.
+  `notify.payment_request` queues the app's template instead.
+- Emails come from Email Templates (fixtures in `auction/fixtures`, swappable in Auction Settings) through
+  `auction.notify`, the house convention (Frappe Development Manager, 2026-12-09); no inline message bodies.
+- A has_permission hook can only deny, and any falsy return (None included) denies: return True to leave it to
+  the roles. Row-hiding hooks only cover `frappe.get_list`, so reports must not use raw SQL.
+- Runner jobs run in a `systemd-run --user --scope -p MemoryMax=…` with `BENCH_CGROUPS=disabled`, so the
+  containers stay in the scope and count against the cap; the job checks mariadbd's cgroup after `up`. On a loaded
+  runner MariaDB's first start can outlast the default wait: raise `BENCH_DB_READY_ATTEMPTS`.
 - `tests/test_engine.py` runs on the real ERPNext test DB. `open_and_close_due` commits, so tests use their own
   lot item and clear its auctions in `setUp`. Engine calls take `now` so tests set the clock.

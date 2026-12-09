@@ -1,0 +1,16 @@
+[
+ {
+  "doctype": "Email Template",
+  "name": "Auction Payment Request",
+  "subject": "Payment for {{ doc.name }}",
+  "use_html": 1,
+  "response_html": "<p>Thank you for your winning bid.</p>\n<p>Please pay {{ payment_request.currency }} {{ \"%.2f\"|format(payment_request.grand_total) }} for {{ doc.doctype }} {{ doc.name }}:</p>\n<p><a href=\"{{ payment_url }}\">{{ payment_url }}</a></p>"
+ },
+ {
+  "doctype": "Email Template",
+  "name": "Auction Offer Declined",
+  "subject": "Your offer on {{ auction.title }}",
+  "use_html": 1,
+  "response_html": "<p>Your offer of {{ auction.currency }} {{ \"%.2f\"|format(doc.amount) }} on {{ auction.title }} was declined.</p>\n{% if auction.status == \"Open\" %}<p>The listing is still open: <a href=\"{{ auction_url }}\">{{ auction_url }}</a></p>{% endif %}"
+ }
+]

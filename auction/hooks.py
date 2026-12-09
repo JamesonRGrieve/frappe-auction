@@ -17,3 +17,12 @@ after_migrate = "auction.stores.ensure_field"
 
 # Opens auctions whose start has come and settles those whose end has passed.
 scheduler_events = {"cron": {"* * * * *": ["auction.engine.open_and_close_due"]}}
+
+# Sealed and Uniform Price bids are hidden from staff until the close (auction.permissions).
+permission_query_conditions = {"Auction Bid": "auction.permissions.auction_bid_query"}
+has_permission = {"Auction Bid": "auction.permissions.auction_bid_has_permission"}
+
+# The emails' templates; staff can point Auction Settings at their own (auction.notify).
+fixtures = [
+	{"dt": "Email Template", "filters": [["name", "in", ["Auction Payment Request", "Auction Offer Declined"]]]}
+]

@@ -10,8 +10,9 @@ from decimal import Decimal
 from typing import Any
 
 import frappe
-from frappe import _
 from frappe.utils import flt, nowdate
+
+from auction import notify
 
 SALES_ORDER = "Sales Order"
 SALES_INVOICE = "Sales Invoice"
@@ -104,8 +105,8 @@ def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> s
 
 	# Not order_type="Shopping Cart": that is the webshop checkout's mode, which also commits and turns the
 	# current HTTP response into a redirect to the gateway. ERPNext's own email is muted because it renders the
-	# order as a PDF attachment inside the submit, so a print failure would fail the settlement;
-	# email_payment_request sends the same message without it.
+	# order as a PDF attachment inside the submit, so a print failure would fail the settlement; notify sends
+	# the app's own template instead.
 	request = make_payment_request(
 		dt=settlement.doctype,
 		dn=settlement.name,
@@ -117,33 +118,16 @@ def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> s
 		make_sales_invoice=int(settlement.doctype == SALES_ORDER),
 		return_doc=1,
 	)
-	email_payment_request(request)
+	notify.payment_request(request)
 	return request.name
 
 
-def email_payment_request(request: Any) -> None:
-	"""The gateway account's payment message, with its link, queued to the Payment Request's recipient. Settlement
-	runs as Administrator, so ERPNext's default recipient (the order's owner) would be Administrator."""
-	message = request.get_message() or _("Please pay {0} {1} for {2} {3}: {4}").format(
-		request.currency,
-		request.grand_total,
-		request.reference_doctype,
-		request.reference_name,
-		request.payment_url or "",
-	)
-	try:
-		frappe.sendmail(
-			recipients=[request.email_to],
-			subject=request.subject or _("Payment for {0}").format(request.reference_name),
-			message=message,
-			reference_doctype=request.doctype,
-			reference_name=request.name,
-		)
-	except frappe.OutgoingEmailError:
-		# The sale and its Payment Request stand; the missing email is an Error Log for staff to act on.
-		frappe.log_error(
-			title=_("Auction payment email not sent"),
-			message=frappe.get_traceback(),
-			reference_doctype=request.doctype,
-			reference_name=request.name,
-		)
+def cancel(settlement: Settlement) -> None:
+	"""Cancels an unpaid sale: its submitted Payment Requests first (they link to it), then the order or invoice."""
+	for name in frappe.get_all(
+		"Payment Request",
+		filters={"reference_doctype": settlement.doctype, "reference_name": settlement.name, "docstatus": 1},
+		pluck="name",
+	):
+		frappe.get_doc("Payment Request", name).cancel()
+	frappe.get_doc(settlement.doctype, settlement.name).cancel()

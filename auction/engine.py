@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, now_datetime
 
-from auction import holds, rules, settlement
+from auction import holds, notify, rules, settlement
 from auction.rules import Bid, BidRejected
 
 if TYPE_CHECKING:
@@ -57,6 +57,9 @@ RELEASED = "Released"
 CAPTURED = "Captured"
 FAILED = "Failed"
 UNCOUNTED_HOLDS = (AWAITING, FAILED)
+
+# Formats whose unpaid winner can lose the lot to the next bidder (Winner Pays Within).
+FALLBACK_FORMATS = (rules.ENGLISH, rules.SEALED)
 
 
 def _precision() -> int:
@@ -478,6 +481,8 @@ def _set_pending_offers(auction: Auction, status: str, bidder: str | None = None
 	for pending in frappe.get_all("Auction Bid", filters=filters, fields=["name", "hold_status", "hold_reference"]):
 		frappe.db.set_value("Auction Bid", pending.name, "offer_status", status)
 		_release(auction, pending)
+		if status == rules.OFFER_DECLINED:
+			notify.offer_declined(auction, pending.name)
 
 
 def _pending_offer(bid_name: str) -> tuple[Auction, Any]:
@@ -506,6 +511,7 @@ def decline_offer(bid_name: str) -> None:
 	auction, row = _pending_offer(bid_name)
 	row.db_set("offer_status", rules.OFFER_DECLINED)
 	_release(auction, row)
+	notify.offer_declined(auction, row.name)
 
 
 # Closing.
@@ -538,6 +544,7 @@ def close(name: str, now: datetime | None = None) -> str:
 		return _unsold(auction, now, standing.price)
 	winning = next(row for row in rows if row.bidder == standing.leader and money(row.amount) == standing.leader_amount)
 	_sell_lot(auction, winning, standing.price, now)
+	_start_payment_clock(auction, now)
 	return SOLD
 
 
@@ -580,6 +587,93 @@ def _close_uniform(auction: Auction, now: datetime) -> str:
 	return SOLD
 
 
+# Runner-up fallback: an English or Sealed winner who doesn't pay in time loses the lot to the next bidder.
+
+
+def _start_payment_clock(auction: Auction, now: datetime) -> None:
+	hours = cint(auction.pay_within_hours)
+	if hours > 0 and auction.auction_type in FALLBACK_FORMATS:
+		_update(auction, payment_due_at=now + timedelta(hours=hours))
+
+
+def _current_settlement(auction: Auction) -> settlement.Settlement:
+	if auction.settle_as == settlement.SALES_INVOICE:
+		return settlement.Settlement(settlement.SALES_INVOICE, auction.sales_invoice)
+	return settlement.Settlement(settlement.SALES_ORDER, auction.sales_order)
+
+
+def _runner_up(auction: Auction) -> tuple[Any, Decimal] | None:
+	"""The next bidder to offer the lot to, at their own highest bid: the highest bid from anyone who hasn't
+	already won and failed to pay, if it meets the start price and the reserve. Ties go to the earlier bid."""
+	defaulted = set(
+		frappe.get_all("Auction Bid", filters={"auction": auction.name, "payment_defaulted": 1}, pluck="bidder")
+	)
+	rows = [row for row in _bid_rows(auction.name) if row.bidder not in defaulted]
+	if not rows:
+		return None
+	best = max(rows, key=lambda row: (money(row.amount), -get_datetime(row.placed_at).timestamp()))
+	price = money(best.amount)
+	reserve = _optional_money(auction.reserve_price)
+	if price < money(auction.start_price) or (reserve is not None and price < reserve):
+		return None
+	return best, price
+
+
+def fall_back(name: str, now: datetime | None = None) -> str:
+	"""Once a winner's payment is due: paid in full, the sale stands. Unpaid, the winner's order or invoice and
+	its Payment Request are cancelled, any hold of theirs released, and the lot is sold to the runner-up, who
+	gets the same time to pay; with no runner-up left the auction ends Unsold. A part-paid sale is left for
+	staff, with an Error Log. Returns what happened."""
+	now = now or now_datetime()
+	auction = _locked(name)
+	if auction.status != SOLD or not auction.payment_due_at or now < get_datetime(auction.payment_due_at):
+		return "Not Due"
+	made = _current_settlement(auction)
+	owed = settlement.outstanding(made)
+	if owed <= 0:
+		_update(auction, payment_due_at=None)
+		return "Paid"
+	total = settlement.payable(frappe.get_doc(made.doctype, made.name))
+	if owed < total:
+		_update(auction, payment_due_at=None)
+		frappe.log_error(
+			title=f"Auction {name}: the winner paid part, so the lot wasn't offered to the next bidder",
+			reference_doctype="Auction",
+			reference_name=name,
+		)
+		return "Part Paid"
+	winner = frappe.get_all(
+		"Auction Bid", filters={"auction": name, "is_winner": 1}, fields=["name", "hold_status", "hold_reference"]
+	)
+	_as_administrator(lambda: settlement.cancel(made))
+	for row in winner:
+		frappe.db.set_value("Auction Bid", row.name, {"is_winner": 0, "payment_defaulted": 1})
+		_release(auction, row)
+	next_bid = _runner_up(auction)
+	if next_bid is None:
+		_update(
+			auction,
+			status=UNSOLD,
+			winning_bidder=None,
+			winning_customer=None,
+			payment_due_at=None,
+			**{made.field: None},
+		)
+		return UNSOLD
+	row, price = next_bid
+	sold = settle(auction, row, _qty(auction.quantity), price)
+	frappe.db.set_value("Auction Bid", row.name, {"is_winner": 1, sold.field: sold.name})
+	_update(
+		auction,
+		current_price=price,
+		winning_bidder=row.bidder,
+		winning_customer=row.customer,
+		payment_due_at=now + timedelta(hours=cint(auction.pay_within_hours)),
+		**{sold.field: sold.name},
+	)
+	return "Runner-Up"
+
+
 # Settlement.
 
 
@@ -612,9 +706,9 @@ def settle(auction: Auction, row: Any, qty: Decimal, rate: Decimal) -> settlemen
 
 
 def open_and_close_due(now: datetime | None = None) -> None:
-	"""Scheduled every minute: opens auctions whose start has come and settles those whose end has passed.
-	Each auction commits on its own; one that fails to settle keeps its error and is skipped until someone
-	clears it."""
+	"""Scheduled every minute: opens auctions whose start has come, settles those whose end has passed, and
+	passes an unpaid lot to the next bidder once its payment is due (``fall_back``). Each auction commits on
+	its own; one that fails keeps its error and is skipped until someone clears it."""
 	now = now or now_datetime()
 	frappe.db.set_value(
 		"Auction",
@@ -629,16 +723,27 @@ def open_and_close_due(now: datetime | None = None) -> None:
 		pluck="name",
 	)
 	for name in due:
-		try:
-			close(name, now)
-			frappe.db.commit()
-		except Exception as error:
-			frappe.db.rollback()
-			frappe.db.set_value("Auction", name, "settlement_error", str(error) or type(error).__name__)
-			frappe.log_error(
-				title=f"Auction {name} settlement failed", reference_doctype="Auction", reference_name=name
-			)
-			frappe.db.commit()
+		_each(name, lambda name=name: close(name, now), "settlement failed")
+	unpaid = frappe.get_all(
+		"Auction",
+		filters={"status": SOLD, "payment_due_at": ["<=", now], "settlement_error": ["is", "not set"]},
+		pluck="name",
+	)
+	for name in unpaid:
+		_each(name, lambda name=name: fall_back(name, now), "fallback to the next bidder failed")
+
+
+def _each(name: str, action: Callable[[], Any], failure: str) -> None:
+	"""Runs one auction's scheduled step in its own transaction. A failure is rolled back and kept on the
+	auction as its settlement error, which stops the scheduler retrying it until someone clears it."""
+	try:
+		action()
+		frappe.db.commit()
+	except Exception as error:
+		frappe.db.rollback()
+		frappe.db.set_value("Auction", name, "settlement_error", str(error) or type(error).__name__)
+		frappe.log_error(title=f"Auction {name}: {failure}", reference_doctype="Auction", reference_name=name)
+		frappe.db.commit()
 
 
 # What visitors see.

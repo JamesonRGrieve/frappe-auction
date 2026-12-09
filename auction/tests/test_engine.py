@@ -631,11 +631,15 @@ def set_outgoing(enabled: bool) -> None:
 	frappe.local.outgoing_email_account = {}
 
 
-def emailed_to(request: str) -> list[str]:
-	"""Who the queued payment emails for a Payment Request go to."""
-	queued = frappe.get_all(
-		"Email Queue", filters={"reference_doctype": "Payment Request", "reference_name": request}, pluck="name"
+def queued_emails(reference: str, doctype: str = "Payment Request") -> list[str]:
+	return frappe.get_all(
+		"Email Queue", filters={"reference_doctype": doctype, "reference_name": reference}, pluck="name"
 	)
+
+
+def emailed_to(reference: str, doctype: str = "Payment Request") -> list[str]:
+	"""Who the queued emails about a document go to."""
+	queued = queued_emails(reference, doctype)
 	if not queued:
 		return []
 	return frappe.get_all("Email Queue Recipient", filters={"parent": ["in", queued]}, pluck="recipient")
@@ -709,6 +713,189 @@ class TestPaymentRequest(AuctionTestCase):
 		self.assertEqual(emailed_to(request.name), [user("ann")])
 		# ERPNext bills the rounded total when rounding is on.
 		self.assertAlmostEqual(request.grand_total, (order.rounded_total or order.grand_total) - 10)
+
+
+class TestOfferDeclinedEmail(AuctionTestCase):
+	def setUp(self) -> None:
+		super().setUp()
+		ensure_outgoing_email_account()
+
+	def offer(self, auction: Any, buyer: str) -> str:
+		return frappe.get_all("Auction Bid", filters={"auction": auction.name, "bidder": user(buyer)}, pluck="name")[0]
+
+	def test_the_shipped_templates_are_installed(self) -> None:
+		for template in ("Auction Payment Request", "Auction Offer Declined"):
+			self.assertTrue(frappe.db.exists("Email Template", template), template)
+
+	def test_staff_declining_an_offer_emails_the_bidder(self) -> None:
+		auction = self.make(rules.BEST_OFFER)
+		engine.make_offer(auction.name, "60", user("bob"), self.now)
+		bob = self.offer(auction, "bob")
+		self.assertEqual(emailed_to(bob, "Auction Bid"), [])
+		engine.decline_offer(bob)
+		self.assertEqual(emailed_to(bob, "Auction Bid"), [user("bob")])
+
+	def test_a_sale_emails_the_pending_offers_it_declines_but_not_an_instant_decline(self) -> None:
+		auction = self.make(rules.BEST_OFFER, auto_decline_offer=50)
+		# Declined at once: the bidder sees it on the page.
+		engine.make_offer(auction.name, "40", user("cat"), self.now)
+		engine.make_offer(auction.name, "60", user("bob"), self.now)
+		engine.buy_now(auction.name, user("ann"), self.now)
+		self.assertEqual(emailed_to(self.offer(auction, "bob"), "Auction Bid"), [user("bob")])
+		self.assertEqual(emailed_to(self.offer(auction, "cat"), "Auction Bid"), [])
+
+	def test_staff_can_swap_the_template_in_auction_settings(self) -> None:
+		template = "_Test Auction Declined"
+		if not frappe.db.exists("Email Template", template):
+			frappe.get_doc(
+				{"doctype": "Email Template", "name": template, "subject": "Custom decline", "response": "Sorry."}
+			).insert(ignore_permissions=True)
+		frappe.db.set_single_value("Auction Settings", "offer_declined_template", template)
+		self.addCleanup(frappe.db.set_single_value, "Auction Settings", "offer_declined_template", None)
+		auction = self.make(rules.BEST_OFFER)
+		engine.make_offer(auction.name, "60", user("bob"), self.now)
+		bob = self.offer(auction, "bob")
+		engine.decline_offer(bob)
+		[queued] = queued_emails(bob, "Auction Bid")
+		self.assertIn("Custom decline", frappe.db.get_value("Email Queue", queued, "message"))
+
+
+class TestRunnerUp(AuctionTestCase):
+	def setUp(self) -> None:
+		super().setUp()
+		ensure_outgoing_email_account()
+		self.closed = self.now + 2 * HOUR
+
+	def sold(self, *bids: tuple[str, str], **values: Any) -> Any:
+		"""An English lot that gives its winner a day to pay, closed after `bids`."""
+		values = {"pay_within_hours": 24, "payment_gateway_account": ensure_gateway_account()} | values
+		auction = self.make(rules.ENGLISH, **values)
+		for buyer, amount in bids:
+			self.bid(auction, buyer, amount)
+		engine.close(auction.name, self.closed)
+		return self.reload(auction)
+
+	def row(self, auction: Any, buyer: str) -> Any:
+		return frappe.get_all(
+			"Auction Bid",
+			filters={"auction": auction.name, "bidder": user(buyer)},
+			fields=["is_winner", "payment_defaulted"],
+		)[0]
+
+	def test_an_unpaid_winner_loses_the_lot_to_the_runner_up_at_their_own_bid(self) -> None:
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		self.assertEqual(auction.winning_bidder, user("ann"))
+		self.assertEqual(auction.payment_due_at, self.closed + 24 * HOUR)
+		first = auction.sales_order
+		[first_request] = payment_requests(first)
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 23 * HOUR), "Not Due")
+		later = self.closed + 25 * HOUR
+		self.assertEqual(engine.fall_back(auction.name, later), "Runner-Up")
+		self.assertEqual(frappe.db.get_value("Sales Order", first, "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Payment Request", first_request.name, "docstatus"), 2)
+		auction = self.reload(auction)
+		self.assertEqual(
+			(auction.status, auction.winning_bidder, auction.current_price), (engine.SOLD, user("bob"), 30)
+		)
+		self.assertEqual(auction.payment_due_at, later + 24 * HOUR)
+		order = self.order(auction.sales_order)
+		self.assertEqual((order.customer, order.items[0].rate), (customer("bob"), 30))
+		[request] = payment_requests(order.name)
+		self.assertEqual(emailed_to(request.name), [user("bob")])
+		self.assertEqual(self.row(auction, "ann"), {"is_winner": 0, "payment_defaulted": 1})
+		self.assertEqual(self.row(auction, "bob"), {"is_winner": 1, "payment_defaulted": 0})
+
+	def test_a_paid_winner_keeps_the_lot(self) -> None:
+		from auction import settlement
+
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		made = settlement.Settlement(settlement.SALES_ORDER, auction.sales_order)
+		settlement.book_payment(auction, made, settlement.outstanding(made), "txn-paid")
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Paid")
+		auction = self.reload(auction)
+		self.assertEqual((auction.winning_bidder, auction.payment_due_at), (user("ann"), None))
+		self.assertEqual(frappe.db.get_value("Sales Order", auction.sales_order, "docstatus"), 1)
+
+	def test_with_no_bidder_left_the_auction_ends_unsold(self) -> None:
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		engine.fall_back(auction.name, self.closed + 25 * HOUR)
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 50 * HOUR), engine.UNSOLD)
+		auction = self.reload(auction)
+		self.assertEqual(
+			(auction.status, auction.winning_bidder, auction.sales_order, auction.payment_due_at),
+			(engine.UNSOLD, None, None, None),
+		)
+		self.assertEqual(self.row(auction, "bob")["payment_defaulted"], 1)
+
+	def test_a_runner_up_below_the_reserve_isnt_offered_the_lot(self) -> None:
+		# Bob bids first: once Ann's maximum lifts the price to the reserve, a 30 is no longer a valid bid.
+		auction = self.sold(("bob", "30"), ("ann", "50"), reserve_price=40)
+		self.assertEqual(auction.winning_bidder, user("ann"))
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), engine.UNSOLD)
+
+	def test_an_invoiced_sale_falls_back_too(self) -> None:
+		auction = self.sold(("ann", "50"), ("bob", "30"), settle_as="Sales Invoice")
+		first = auction.sales_invoice
+		engine.fall_back(auction.name, self.closed + 25 * HOUR)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", first, "docstatus"), 2)
+		invoice = frappe.get_doc("Sales Invoice", self.reload(auction).sales_invoice)
+		self.assertEqual((invoice.docstatus, invoice.customer), (1, customer("bob")))
+
+	def test_the_scheduler_falls_back_once_payment_is_due(self) -> None:
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		engine.open_and_close_due(self.closed + 25 * HOUR)
+		self.assertEqual(self.reload(auction).winning_bidder, user("bob"))
+
+	def test_without_a_deadline_the_sale_stands(self) -> None:
+		auction = self.sold(("ann", "50"), ("bob", "30"), pay_within_hours=0)
+		self.assertIsNone(auction.payment_due_at)
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Not Due")
+
+
+SELLER = "seller.auction@example.com"
+
+
+def ensure_seller() -> None:
+	"""Desk staff who run auctions but aren't System Managers."""
+	if not frappe.db.exists("User", SELLER):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": SELLER,
+				"first_name": "Seller",
+				"user_type": "System User",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Sales Manager"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.commit()
+
+
+class TestBlindBids(AuctionTestCase):
+	def setUp(self) -> None:
+		super().setUp()
+		ensure_seller()
+
+	def seen_by(self, viewer: str, *auctions: Any) -> set[str]:
+		frappe.set_user(viewer)
+		try:
+			names = [auction.name for auction in auctions]
+			return set(frappe.get_list("Auction Bid", filters={"auction": ["in", names]}, pluck="auction"))
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_staff_cant_see_sealed_bids_until_the_close(self) -> None:
+		sealed = self.make(rules.SEALED)
+		english = self.make(rules.ENGLISH)
+		self.bid(sealed, "ann", "50")
+		self.bid(english, "ann", "20")
+		row = frappe.get_doc("Auction Bid", {"auction": sealed.name})
+		self.assertEqual(self.seen_by(SELLER, sealed, english), {english.name})
+		self.assertFalse(frappe.has_permission("Auction Bid", "read", doc=row, user=SELLER))
+		self.assertEqual(self.seen_by("Administrator", sealed, english), {sealed.name, english.name})
+		engine.close(sealed.name, self.now + 2 * HOUR)
+		self.assertEqual(self.seen_by(SELLER, sealed, english), {sealed.name, english.name})
+		self.assertTrue(frappe.has_permission("Auction Bid", "read", doc=row, user=SELLER))
 
 
 class TestOpenAndClose(AuctionTestCase):

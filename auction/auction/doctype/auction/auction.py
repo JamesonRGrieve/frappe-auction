@@ -26,6 +26,7 @@ TERMS_FIELDS = (
 	"settle_as",
 	"payment_timing",
 	"payment_gateway_account",
+	"pay_within_hours",
 	stores.FIELD,
 )
 SECONDS_PER_DAY = 86400

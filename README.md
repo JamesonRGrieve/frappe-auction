@@ -33,6 +33,21 @@ Now) or has an offer accepted, the app:
 3. creates a **Payment Request** for whatever is still owed and emails it to the buyer, if the auction names a
    Payment Gateway Account. With no gateway, staff collect payment.
 
+### When the winner doesn't pay
+
+An English or Sealed auction can set **Winner Pays Within (Hours)**. If the winner hasn't paid in full that long
+after the close, their order or invoice and its Payment Request are cancelled, and the lot is sold to the next
+highest bidder at that bidder's own highest bid (if it meets the start price and the reserve). That bidder gets
+the same time to pay, and so on. When no bidder is left, the auction ends Unsold. A winner who paid part is left
+for staff, with an Error Log entry. 0 (the default) keeps every sale.
+
+### Emails
+
+The emails come from Email Templates the app ships: **Auction Payment Request** (the link to pay) and **Auction
+Offer Declined** (a pending offer declined by staff, or because the lot sold; an offer declined the moment it is
+made is shown on the page instead). To use your own, point **Auction Settings** at another template. A site
+with no outgoing Email Account still settles; the unsent email goes to the Error Log.
+
 ### Payment timing
 
 - **After Close** (the default): the buyer pays once they have won, through the Payment Request. Works with any
@@ -62,7 +77,9 @@ the next minute settles it.
 - Bids are judged one at a time: each write to an auction locks its row (`SELECT … FOR UPDATE`).
 - Once anyone has bid, the auction's terms (item, quantity, format, prices, start) can't change.
 - The web page and `auction.api.get_state` never reveal another bidder's identity, maximum or offer, or any
-  Sealed or Uniform Price bid before the close. `Auction Bid` records are readable only by System Manager and Sales Manager.
+  Sealed or Uniform Price bid before the close. `Auction Bid` records are readable only by System Manager and Sales
+  Manager, and a Sealed or Uniform Price auction's are hidden from everyone but System Managers until it closes
+  (desk, list views and reports: anything that reads through `frappe.get_list`).
 
 ## Model
 
@@ -71,7 +88,9 @@ the next minute settles it.
 | `auction/rules.py` | The five formats as pure functions over bids: standings, minimum bids, anti-sniping, the Dutch clock, sealed pricing, uniform-price allocation, Buy It Now availability, offer thresholds. |
 | `auction/settlement.py` | The documents a sale makes: order or invoice, Payment Entry for a captured hold, Payment Request for the rest. |
 | `auction/holds.py` | The gateway hold contract and its calls. |
-| `auction/engine.py` | Applies the rules to the database: `place_bid`, `accept_price`, `buy_now`, `make_offer`, `accept_offer`, `decline_offer`, `close`, `settle`, the per-minute `open_and_close_due` and `public_state`. |
+| `auction/notify.py` | The emails, from the Email Templates named in Auction Settings. |
+| `auction/permissions.py` | Hides blind auctions' bids from staff until the close. |
+| `auction/engine.py` | Applies the rules to the database: `place_bid`, `accept_price`, `buy_now`, `make_offer`, `accept_offer`, `decline_offer`, `close`, `fall_back` (the runner-up), `settle`, the per-minute `open_and_close_due` and `public_state`. |
 | `auction/api.py` | The whitelisted methods the web page calls, and the seller's offer answers (Sales Manager, System Manager). |
 | `Auction` | A WebsiteGenerator: the lot, its format and terms, schedule, settlement settings, and status. Route `auctions/<title>-<id>`. |
 | `Auction Bid` | One bid, purchase (Dutch, Buy It Now) or offer, written only by the engine. |
@@ -101,9 +120,7 @@ podman pulls the images itself.
   Square and Helcim through their own apps (frappe-payment-square, frappe-payment-helcim). M-Pesa and GoCardless
   can't hold. Paymob needs a separate Auth/Capture integration and Paytm its enterprise pre-auth before an adapter.
   None has run against a live gateway account yet; each gateway's go-live gate lists the hold round trips.
-- No second-chance offer to the runner-up when a winner doesn't pay.
-- Staff can read sealed bids in the desk before the close.
-- A buyer isn't emailed when their offer is declined; the auction page shows it.
+- The runner-up fallback covers English and Sealed auctions only (not Uniform Price, Dutch or Best Offer).
 
 ## License
 

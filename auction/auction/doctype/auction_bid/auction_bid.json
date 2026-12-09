@@ -19,6 +19,7 @@
   "is_winner",
   "offer_status",
   "units_won",
+  "payment_defaulted",
   "column_break_result",
   "sales_order",
   "sales_invoice",
@@ -137,6 +138,15 @@
    "read_only": 1
   },
   {
+   "fieldname": "payment_defaulted",
+   "fieldtype": "Check",
+   "label": "Didn't Pay",
+   "read_only": 1,
+   "default": "0",
+   "depends_on": "payment_defaulted",
+   "description": "This bidder won, didn't pay in time, and lost the lot to the next bidder."
+  },
+  {
    "fieldname": "column_break_result",
    "fieldtype": "Column Break"
   },
@@ -196,7 +206,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-21 18:00:00.000000",
+ "modified": "2026-12-09 08:00:00.000000",
  "modified_by": "Administrator",
  "module": "Auction",
  "name": "Auction Bid",

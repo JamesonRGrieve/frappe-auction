@@ -19,7 +19,8 @@
 # Settings: BENCH_PREFIX (names, default frappe-auction-test), BENCH_PORT_BASE (default 48500: MariaDB, Redis,
 # desk), BENCH_PODMAN_ROOT (default /tmp/$BENCH_PREFIX), BENCH_IMAGES (colon-separated `podman load` archives,
 # or published set directories whose every *.tar is loaded), BENCH_ERPNEXT_IMAGE (default the official ERPNext
-# image), BENCH_CGROUPS (podman's --cgroups, default enabled; split inside a memory-capped scope). On the
+# image), BENCH_CGROUPS (podman's --cgroups, default enabled; disabled inside a memory-capped scope),
+# BENCH_DB_READY_ATTEMPTS (one-second MariaDB pings before giving up, default 120). On the
 # runners, prod parity is the sets /var/cache/runner/images/mariadb-11.8-redis-7 and
 # /var/cache/runner/images/erpnext-v16.50.0-frappe-v16.51.1-payments-cca07d9, with
 # BENCH_ERPNEXT_IMAGE=localhost/erpnext-prod:v16.50.0-f2871914-pcca07d9.
@@ -43,7 +44,7 @@ main() {
 	local redis_image="docker.io/library/redis:7-alpine"
 	local db_root_password="bench-root"
 	local admin_password="bench-admin"
-	local db_ready_attempts=120
+	local db_ready_attempts="${BENCH_DB_READY_ATTEMPTS:-120}"
 	local app_dir="/home/frappe/frappe-bench/apps/$app"
 	# Payment holds go through the payments app's gateways; the ERPNext image doesn't ship it.
 	local payments_repo="https://github.com/frappe/payments"
@@ -53,8 +54,9 @@ main() {
 		podman --root "$podman_root/storage" --runroot "$podman_root/run" "$@"
 	}
 
-	# BENCH_CGROUPS=split keeps the containers in the caller's cgroup, so a memory-capped scope
-	# (systemd-run --user --scope -p MemoryMax=…) caps MariaDB, Redis and the bench too.
+	# BENCH_CGROUPS=disabled makes no cgroup for conmon or the containers, so they stay in the caller's
+	# memory-capped scope (systemd-run --user --scope -p MemoryMax=…), which then caps MariaDB, Redis and the
+	# bench too (Build Runner Budget → Rootless Podman).
 	local -a run_opts=(--network host --cgroups "${BENCH_CGROUPS:-enabled}")
 
 	in_bench() {
@@ -119,6 +121,8 @@ main() {
 			fi
 			if [ "$attempt" = "$db_ready_attempts" ]; then
 				echo "MariaDB never became ready" >&2
+				pod ps -a --filter "name=$db" >&2
+				pod logs --tail 40 "$db" >&2
 				exit 1
 			fi
 			sleep 1
