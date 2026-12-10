@@ -4,6 +4,7 @@
 // every user whatever their own time zone.
 frappe.listview_settings["Auction"] = {
 	hide_name_column: true,
+	hide_name_filter: true,
 	add_fields: ["reserve_price", "auction_type", "status", "starts_at", "currency"],
 
 	formatters: {
