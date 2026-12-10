@@ -876,6 +876,17 @@ class TestRunnerUp(AuctionTestCase):
 		self.assertIsNone(auction.payment_due_at)
 		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Not Due")
 
+	def test_a_part_payment_stops_the_clock_and_logs_it(self) -> None:
+		from auction import settlement
+
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		made = settlement.Settlement(settlement.SALES_ORDER, auction.sales_order)
+		settlement.book_payment(auction, made, settlement.outstanding(made) / 2, "txn-part")
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Part Paid")
+		auction = self.reload(auction)
+		self.assertEqual((auction.winning_bidder, auction.payment_due_at), (user("ann"), None))
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_name": auction.name}))
+
 
 SELLER = "seller.auction@example.com"
 
@@ -894,17 +905,6 @@ def ensure_seller() -> None:
 			}
 		).insert(ignore_permissions=True)
 		frappe.db.commit()
-
-	def test_a_part_payment_stops_the_clock_and_logs_it(self) -> None:
-		from auction import settlement
-
-		auction = self.sold(("ann", "50"), ("bob", "30"))
-		made = settlement.Settlement(settlement.SALES_ORDER, auction.sales_order)
-		settlement.book_payment(auction, made, settlement.outstanding(made) / 2, "txn-part")
-		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Part Paid")
-		auction = self.reload(auction)
-		self.assertEqual((auction.winning_bidder, auction.payment_due_at), (user("ann"), None))
-		self.assertTrue(frappe.db.exists("Error Log", {"reference_name": auction.name}))
 
 
 class TestBlindBids(AuctionTestCase):
@@ -1046,7 +1046,7 @@ class TestEngineEdges(AuctionTestCase):
 		self.assertEqual(engine.public_state(ended, "Guest", self.now + 2 * HOUR)["status"], "Closing")
 
 	def test_a_clock_with_no_interval_or_not_started_has_no_next_step(self) -> None:
-		english = self.make(rules.ENGLISH)
-		self.assertIsNone(engine._seconds_to_next_step(english, self.now))
-		dutch = self.make(rules.DUTCH, starts_at=self.now + HOUR, ends_at=self.now + 2 * HOUR)
-		self.assertIsNone(engine._seconds_to_next_step(dutch, self.now))
+		no_interval = frappe._dict(starts_at=self.now - HOUR, step_interval_seconds=0)
+		self.assertIsNone(engine._seconds_to_next_step(no_interval, self.now))
+		not_started = frappe._dict(starts_at=self.now + HOUR, step_interval_seconds=60)
+		self.assertIsNone(engine._seconds_to_next_step(not_started, self.now))

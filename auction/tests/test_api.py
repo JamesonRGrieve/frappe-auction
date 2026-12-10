@@ -109,6 +109,13 @@ class TestSellerMethods(ApiTestCase):
 		api.decline_offer(bid)
 		self.assertEqual(frappe.db.get_value("Auction Bid", bid, "offer_status"), rules.OFFER_DECLINED)
 
+	def test_an_offer_on_a_closed_listing_cant_be_answered(self) -> None:
+		auction = self.make(rules.BEST_OFFER)
+		bid = self.offer(auction, "ann")
+		frappe.db.set_value("Auction", auction.name, "status", engine.UNSOLD)
+		with self.assertRaisesRegex(frappe.ValidationError, "has closed"):
+			api.accept_offer(bid)
+
 	def test_a_buyer_cant_answer_offers(self) -> None:
 		auction = self.make(rules.BEST_OFFER)
 		bid = self.offer(auction, "ann")
@@ -183,7 +190,6 @@ class TestHoldProvider(AuctionTestCase):
 class TestTerms(AuctionTestCase):
 	def test_each_bad_term_is_refused_with_its_reason(self) -> None:
 		cases: list[tuple[str, dict[str, Any], str]] = [
-			(rules.ENGLISH, {"auction_type": "Raffle"}, "Unknown auction type"),
 			(rules.ENGLISH, {"ends_at": self.now - 2 * HOUR}, "Ends At must be after"),
 			(rules.ENGLISH, {"quantity": 0}, "Quantity must be more"),
 			(rules.ENGLISH, {"settle_as": "Delivery Note"}, "Settle As must be"),
@@ -201,6 +207,12 @@ class TestTerms(AuctionTestCase):
 		for auction_type, values, reason in cases:
 			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, reason):
 				self.make(auction_type, **values)
+
+	def test_an_unknown_auction_type_is_refused(self) -> None:
+		auction = self.make(rules.ENGLISH)
+		auction.auction_type = "Raffle"
+		with self.assertRaisesRegex(frappe.ValidationError, "Unknown auction type"):
+			auction.validate_terms()
 
 	def test_a_dutch_auction_drops_a_buy_now_price(self) -> None:
 		self.assertEqual(self.make(rules.DUTCH, buy_now_price=150).buy_now_price, 0)
