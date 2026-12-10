@@ -113,3 +113,12 @@ class TestStores(AuctionTestCase):
 			listing = render_page("/auctions")[1]
 		self.assertIn("Store lot", listing)
 		self.assertIn("Unscoped lot", listing)
+
+	def test_a_migrate_leaves_a_tagged_field_alone(self) -> None:
+		before = frappe.db.get_value("Custom Field", self.field().name, "modified")
+		stores.ensure_field()
+		self.assertEqual(frappe.db.get_value("Custom Field", self.field().name, "modified"), before)
+
+	def test_without_the_webshop_no_request_has_a_store(self) -> None:
+		with patch("auction.stores.available", return_value=False):
+			self.assertIsNone(stores.current_store())

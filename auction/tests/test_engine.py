@@ -577,6 +577,31 @@ class TestHolds(AuctionTestCase):
 			with self.assertRaisesRegex(frappe.ValidationError, "can't hold"):
 				self.held(rules.ENGLISH)
 
+	def authorized_ann(self) -> tuple[Any, Any]:
+		auction = self.held(rules.ENGLISH)
+		self.bid(auction, "ann", "20")
+		return auction, self.authorize(auction, "ann")
+
+	def test_a_failed_release_keeps_the_hold_and_logs_it(self) -> None:
+		auction, row = self.authorized_ann()
+		with patch("auction.holds.release", side_effect=RuntimeError("gateway down")):
+			engine._release(auction, row)
+		self.assertEqual(frappe.db.get_value("Auction Bid", row.name, "hold_status"), engine.AUTHORIZED)
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_name": row.name}))
+
+	def test_a_kept_hold_isnt_released(self) -> None:
+		auction, row = self.authorized_ann()
+		engine._release_holds(auction, keep=(row.name,))
+		self.assertEqual(self.gateway.released, [])
+
+	def test_a_second_failure_report_changes_nothing(self) -> None:
+		auction = self.held(rules.SEALED)
+		self.bid(auction, "ann", "40")
+		row = self.row(auction, "ann").name
+		engine.hold_failed(row, "Card declined")
+		engine.hold_failed(row, "Declined again")
+		self.assertEqual(frappe.db.get_value("Auction Bid", row, "hold_error"), "Card declined")
+
 
 class TestSettleAs(AuctionTestCase):
 	def test_a_win_can_end_in_a_submitted_sales_invoice(self) -> None:
@@ -870,6 +895,17 @@ def ensure_seller() -> None:
 		).insert(ignore_permissions=True)
 		frappe.db.commit()
 
+	def test_a_part_payment_stops_the_clock_and_logs_it(self) -> None:
+		from auction import settlement
+
+		auction = self.sold(("ann", "50"), ("bob", "30"))
+		made = settlement.Settlement(settlement.SALES_ORDER, auction.sales_order)
+		settlement.book_payment(auction, made, settlement.outstanding(made) / 2, "txn-part")
+		self.assertEqual(engine.fall_back(auction.name, self.closed + 25 * HOUR), "Part Paid")
+		auction = self.reload(auction)
+		self.assertEqual((auction.winning_bidder, auction.payment_due_at), (user("ann"), None))
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_name": auction.name}))
+
 
 class TestBlindBids(AuctionTestCase):
 	def setUp(self) -> None:
@@ -896,6 +932,15 @@ class TestBlindBids(AuctionTestCase):
 		engine.close(sealed.name, self.now + 2 * HOUR)
 		self.assertEqual(self.seen_by(SELLER, sealed, english), {sealed.name, english.name})
 		self.assertTrue(frappe.has_permission("Auction Bid", "read", doc=row, user=SELLER))
+
+	def test_a_system_manager_passes_the_row_check_before_the_close(self) -> None:
+		from auction import permissions
+
+		sealed = self.make(rules.SEALED)
+		self.bid(sealed, "ann", "50")
+		row = frappe.get_doc("Auction Bid", {"auction": sealed.name})
+		# frappe.has_permission answers for Administrator before any hook runs, so the hook is called directly.
+		self.assertIs(permissions.auction_bid_has_permission(row, "read", "Administrator"), True)
 
 
 class TestOpenAndClose(AuctionTestCase):
@@ -950,3 +995,59 @@ class TestMoney(AuctionTestCase):
 		for bad in ("", "abc", "NaN", "Infinity"):
 			with self.assertRaises(BidRejected):
 				engine.money(bad)
+
+
+class TestEngineEdges(AuctionTestCase):
+	"""The engine's refusals and quiet paths that the format tests above never reach."""
+
+	def test_an_auction_that_doesnt_exist_is_not_found(self) -> None:
+		with self.assertRaises(frappe.DoesNotExistError):
+			engine.close("no-such-auction", self.now)
+
+	def test_a_buyer_without_a_portal_customer_buys_through_the_webshop(self) -> None:
+		stranger = "dan.auction@example.com"
+		party = frappe._dict(doctype="Customer", name=customer("ann"))
+		with patch("webshop.webshop.shopping_cart.cart.get_party", return_value=party):
+			self.assertEqual(engine.customer_for(stranger), customer("ann"))
+		with patch("webshop.webshop.shopping_cart.cart.get_party", return_value=None):
+			with self.assertRaisesRegex(BidRejected, "can't buy yet"):
+				engine.customer_for(stranger)
+		with patch("frappe.get_installed_apps", return_value=["frappe", "erpnext"]):
+			with self.assertRaisesRegex(BidRejected, "can't buy yet"):
+				engine.customer_for(stranger)
+
+	def test_a_row_of_an_unknown_type_is_a_bug(self) -> None:
+		auction = self.make(rules.ENGLISH)
+		with self.assertRaisesRegex(ValueError, "Unknown Auction Bid type"):
+			engine._check(auction, frappe._dict(bid_type="Raffle Ticket"))
+
+	def test_a_hold_report_for_a_missing_row_is_not_found(self) -> None:
+		with self.assertRaises(frappe.DoesNotExistError):
+			engine.hold_failed("no-such-bid", "Card declined")
+
+	def test_a_closed_auction_closes_to_the_same_status_and_an_open_one_refuses(self) -> None:
+		auction = self.make(rules.ENGLISH)
+		with self.assertRaisesRegex(ValueError, "hasn't ended"):
+			engine.close(auction.name, self.now)
+		self.assertEqual(engine.close(auction.name, self.now + 2 * HOUR), engine.UNSOLD)
+		self.assertEqual(engine.close(auction.name, self.now + 3 * HOUR), engine.UNSOLD)
+
+	def test_a_dutch_auction_closes_sold_or_unsold_on_its_units(self) -> None:
+		unsold = self.make(rules.DUTCH)
+		self.assertEqual(engine.close(unsold.name, self.now + 2 * HOUR), engine.UNSOLD)
+		sold = self.make(rules.DUTCH, quantity=2)
+		engine.accept_price(sold.name, "1", user("ann"), self.now)
+		self.assertEqual(engine.close(sold.name, self.now + 2 * HOUR), engine.SOLD)
+
+	def test_the_state_names_a_scheduled_and_a_closing_auction(self) -> None:
+		later = self.make(rules.ENGLISH, starts_at=self.now + HOUR, ends_at=self.now + 2 * HOUR)
+		self.assertEqual(engine.public_state(later, "Guest", self.now)["status"], engine.SCHEDULED)
+		ended = self.make(rules.ENGLISH)
+		self.assertEqual(engine.public_state(ended, "Guest", self.now + 2 * HOUR)["status"], "Closing")
+
+	def test_a_clock_with_no_interval_or_not_started_has_no_next_step(self) -> None:
+		english = self.make(rules.ENGLISH)
+		self.assertIsNone(engine._seconds_to_next_step(english, self.now))
+		dutch = self.make(rules.DUTCH, starts_at=self.now + HOUR, ends_at=self.now + 2 * HOUR)
+		self.assertIsNone(engine._seconds_to_next_step(dutch, self.now))
+

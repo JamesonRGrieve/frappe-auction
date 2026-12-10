@@ -12,7 +12,7 @@ from decimal import Decimal
 from urllib.parse import urlencode
 
 from auction.gateways import braintree, paypal, razorpay
-from auction.gateways.base import GatewayError, HoldRefused, HoldRequest, decimal_text, minor_units
+from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text, minor_units
 from auction.gateways.stripe import API as STRIPE
 from auction.gateways.stripe import StripeHolds
 from auction.tests.gateway_replay import Controller, Replay, exchange
@@ -373,6 +373,75 @@ class RazorpayTest(unittest.TestCase):
 		self.assertEqual(adapter.capture_hold("pay_B2", 41.0, "INR"), "pay_B2")
 		adapter.release_hold("pay_C3")
 		replay.assert_done()
+
+
+
+class RefusalsTest(unittest.TestCase):
+	"""Each adapter's refusal paths, and the base adapter's calls every gateway must implement."""
+
+	def test_the_base_adapter_has_no_gateway_calls(self) -> None:
+		adapter = HoldAdapter(Controller("Any Settings", {}), transport=Replay())
+		for call in (
+			lambda: adapter.page_context(hold()),
+			lambda: adapter.confirm(hold(), {}),
+			lambda: adapter.release_hold("ref"),
+			lambda: adapter.capture_hold("ref", 1.0, "CAD"),
+		):
+			with self.assertRaises(NotImplementedError):
+				call()
+
+	def test_braintree_refuses_a_transaction_that_isnt_authorized(self) -> None:
+		variables = {"input": {"paymentMethodId": "nonce-1", "transaction": {"amount": "50.00", "orderId": "bid-1"}}}
+		rejected = {"authorizePaymentMethod": {"transaction": {"id": "txn-x", "status": "GATEWAY_REJECTED"}}}
+		adapter, _ = BraintreeTest.adapter(self, graphql(braintree.AUTHORIZE, variables, rejected))
+		with self.assertRaises(HoldRefused):
+			adapter.confirm(hold(), {"nonce": "nonce-1"})
+
+	def test_paypal_refuses_an_http_error_a_failed_payment_and_an_unheld_one(self) -> None:
+		adapter, _ = PayPalTest.adapter(
+			self,
+			exchange(
+				"POST",
+				paypal.SANDBOX[0],
+				"",
+				status=500,
+				data={"METHOD": "DoVoid", **PAYPAL_CREDENTIALS, "AUTHORIZATIONID": "AUTH-8"},
+			),
+		)
+		with self.assertRaisesRegex(GatewayError, "500"):
+			adapter.release_hold("AUTH-8")
+		payment = {
+			"TOKEN": "EC-1AB",
+			"PAYERID": "PAYER1",
+			"PAYMENTREQUEST_0_PAYMENTACTION": "Authorization",
+			"PAYMENTREQUEST_0_AMT": "50.00",
+			"PAYMENTREQUEST_0_CURRENCYCODE": "CAD",
+			"PAYMENTREQUEST_0_INVNUM": "bid-1",
+		}
+		failed = exchange(
+			"POST",
+			paypal.SANDBOX[0],
+			urlencode({"ACK": "Failure", "L_ERRORCODE0": "10417"}),
+			data={"METHOD": "DoExpressCheckoutPayment", **PAYPAL_CREDENTIALS, **payment},
+		)
+		adapter, _ = PayPalTest.adapter(self, failed)
+		with self.assertRaises(HoldRefused):
+			adapter.confirm(hold("EC-1AB"), {"token": "EC-1AB", "PayerID": "PAYER1"})
+		unheld = nvp(
+			"DoExpressCheckoutPayment",
+			{"PAYMENTINFO_0_TRANSACTIONID": "SALE-1", "PAYMENTINFO_0_PENDINGREASON": "none"},
+			**payment,
+		)
+		adapter, _ = PayPalTest.adapter(self, unheld)
+		with self.assertRaises(HoldRefused):
+			adapter.confirm(hold("EC-1AB"), {"token": "EC-1AB", "PayerID": "PAYER1"})
+
+	def test_razorpay_refuses_a_confirm_without_an_order_or_a_payment(self) -> None:
+		adapter, _ = RazorpayTest.adapter(self)
+		with self.assertRaises(HoldRefused):
+			adapter.confirm(hold(None, currency="INR"), {"razorpay_payment_id": "pay_B2"})
+		with self.assertRaises(HoldRefused):
+			adapter.confirm(hold("order_A1", currency="INR"), {})
 
 
 if __name__ == "__main__":
