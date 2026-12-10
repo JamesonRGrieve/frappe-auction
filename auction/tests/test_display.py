@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
-from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import frappe
+from frappe.utils import get_system_timezone
 
 from auction import api, display, engine, rules
 from auction.tests.test_engine import HOUR, LOT, AuctionTestCase, user
@@ -36,12 +37,13 @@ class TestSiteTime(AuctionTestCase):
 	def test_a_time_reads_in_the_sites_zone_with_the_zone_named(self) -> None:
 		# The screen review's lot: 18:52:07 on the site's clock. It is stored in the site's zone, so it is named,
 		# never converted; the desk's date fields show the user's zone instead.
-		with patch("auction.display.get_system_timezone", return_value="America/Edmonton"):
-			winter = display.site_time(datetime(2026, 12, 13, 18, 52, 7))
-			summer = display.site_time("2026-07-01 09:00:00")
+		winter = display.site_time(datetime(2026, 12, 13, 18, 52, 7), "America/Edmonton")
+		summer = display.site_time("2026-07-01 09:00:00", "America/Edmonton")
 		self.assertTrue(winter.endswith(" MST"), winter)
 		self.assertIn("18:52", winter)
 		self.assertTrue(summer.endswith(" MDT"), summer)
+		site_zone = datetime(2026, 12, 13, tzinfo=ZoneInfo(get_system_timezone())).tzname()
+		self.assertTrue(display.site_time(datetime(2026, 12, 13, 18, 52, 7)).endswith(f" {site_zone}"))
 
 
 class TestLot(AuctionTestCase):

@@ -17,12 +17,12 @@ from frappe.utils import fmt_money, format_datetime, get_datetime, get_system_ti
 from auction import rules
 
 
-def site_time(value: datetime | str) -> str:
+def site_time(value: datetime | str, zone: str | None = None) -> str:
 	"""A stored datetime as the site's clock reads it, with its zone: `12-13-2026 18:52:07 MST`. Datetimes are
-	stored in the site's time zone, so this names the zone rather than converting."""
+	stored in the site's time zone (`zone` defaults to it), so this names the zone rather than converting."""
 	moment = get_datetime(value)
-	zone = moment.replace(tzinfo=ZoneInfo(get_system_timezone())).tzname()
-	return f"{format_datetime(moment)} {zone}"
+	name = moment.replace(tzinfo=ZoneInfo(zone or get_system_timezone())).tzname()
+	return f"{format_datetime(moment)} {name}"
 
 
 def lot_image(auction: Any) -> str | None:
