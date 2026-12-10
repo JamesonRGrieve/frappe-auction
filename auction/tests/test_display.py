@@ -142,7 +142,8 @@ class TestHistory(AuctionTestCase):
 		frappe.db.commit()
 		body = render_page(f"/{auction.route}")[1]
 		self.assertIn("2 bids", body)
-		self.assertEqual(body.count("Bidder "), 2)
+		# Table cells only: the page's script data repeats each name.
+		self.assertEqual(body.count("<td>Bidder "), 2)
 
 	def test_a_bid_row_made_outside_the_engine_is_still_counted(self) -> None:
 		auction = self.make(rules.ENGLISH, start_price=1200, bid_increment=50)
