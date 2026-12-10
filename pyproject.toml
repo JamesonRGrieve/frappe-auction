@@ -26,7 +26,7 @@ erpnext = ">=16.0.0,<17.0.0"
 
 [tool.ruff]
 # One ruff for the hook, CI and the runner gate: format output changes between releases.
-required-version = "==0.17.6"
+required-version = "==0.17.4"
 line-length = 120
 target-version = "py314"
 

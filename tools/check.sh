@@ -11,7 +11,7 @@ main() {
 	cd "$root" || exit 1
 	# pyproject pins the version (required-version); an installed ruff of another version fails loudly.
 	local ruff=(ruff)
-	command -v ruff >/dev/null || ruff=(uvx ruff@0.17.6)
+	command -v ruff >/dev/null || ruff=(uvx ruff@0.17.4)
 	"${ruff[@]}" format --check auction || status=1
 	"${ruff[@]}" check auction || status=1
 	python3 -m unittest auction.tests.test_rules auction.tests.test_gateways || status=1

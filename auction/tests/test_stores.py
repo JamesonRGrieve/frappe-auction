@@ -61,8 +61,29 @@ class TestStores(AuctionTestCase):
 		ensure_store(OTHER_STORE, OTHER_COMPANY)
 		frappe.db.commit()
 
+	def field(self) -> dict:
+		return frappe.db.get_value(
+			"Custom Field", {"dt": "Auction", "fieldname": stores.FIELD}, ["name", "module"], as_dict=True
+		)
+
 	def test_the_install_adds_the_store_field(self) -> None:
 		self.assertTrue(frappe.get_meta("Auction").has_field(stores.FIELD))
+		self.assertEqual(self.field().module, stores.MODULE)
+
+	def test_a_migrate_makes_the_field_again_if_it_is_gone(self) -> None:
+		frappe.delete_doc("Custom Field", self.field().name, ignore_permissions=True)
+		stores.ensure_field()
+		self.assertEqual(self.field().module, stores.MODULE)
+
+	def test_a_migrate_tags_a_field_made_without_the_module(self) -> None:
+		frappe.db.set_value("Custom Field", self.field().name, "module", None)
+		stores.ensure_field()
+		self.assertEqual(self.field().module, stores.MODULE)
+
+	def test_without_the_webshop_the_install_adds_no_field(self) -> None:
+		with patch("auction.stores.available", return_value=False), patch("frappe.db.get_value") as read:
+			stores.ensure_field()
+		read.assert_not_called()
 
 	def test_an_auction_sells_for_its_stores_company(self) -> None:
 		self.make(rules.ENGLISH, webshop_store=STORE)

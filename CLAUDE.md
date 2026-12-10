@@ -30,6 +30,11 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
 
 ## Testing
 
+- **The gate is `tools/ci.sh`** (Zephyrex SOP → *Frappe App Testing Standard*): lint, a fresh site at prod's pins with
+  webshop (DEPS), migrate twice, every test with 100% line and branch coverage, a clean uninstall. Copied from the
+  reference (frappe-new-home-warranty); a copy changes only the knob block. On a runner it runs through
+  `tools/runner-ci.sh <sha> <result dir>` against the committed HEAD of this checkout, under a Chief of Staff GO
+  (PORT_BASE 48450); nobody touches the tree until DONE. Ruff is 0.17.4, the reference's.
 - `tools/test-bench.sh up|test [--no-migrate]|serve|down`: rootless podman with the root on local `/tmp`, host
   network, three ports from `BENCH_PORT_BASE`. On the runners load the shared sets
   (`BENCH_IMAGES=/var/cache/runner/images/mariadb-11.8-redis-7:/var/cache/runner/images/erpnext-v16.50.0-frappe-v16.51.1-payments-cca07d9`,

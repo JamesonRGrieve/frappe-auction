@@ -14,6 +14,7 @@ import frappe
 from frappe import _
 
 FIELD = "webshop_store"
+MODULE = "Auction"
 STORE_DOCTYPE = "Webshop Store"
 
 
@@ -60,8 +61,16 @@ def validate(auction: Any) -> None:
 
 
 def ensure_field() -> None:
-	"""after_install / after_migrate: add ``Auction.webshop_store`` once the webshop's stores exist."""
-	if not available() or frappe.db.exists("Custom Field", {"dt": "Auction", "fieldname": FIELD}):
+	"""after_install / after_migrate: add ``Auction.webshop_store`` once the webshop's stores exist. The field carries
+	the app's module, so a migrate counts it and an uninstall removes it; a field made before it did is stamped."""
+	if not available():
+		return
+	existing = frappe.db.get_value(
+		"Custom Field", {"dt": "Auction", "fieldname": FIELD}, ["name", "module"], as_dict=True
+	)
+	if existing:
+		if existing.module != MODULE:
+			frappe.db.set_value("Custom Field", existing.name, "module", MODULE)
 		return
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_field
 
@@ -69,6 +78,7 @@ def ensure_field() -> None:
 		"Auction",
 		{
 			"fieldname": FIELD,
+			"module": MODULE,
 			"label": "Webshop Store",
 			"fieldtype": "Link",
 			"options": STORE_DOCTYPE,
