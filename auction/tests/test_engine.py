@@ -1050,4 +1050,3 @@ class TestEngineEdges(AuctionTestCase):
 		self.assertIsNone(engine._seconds_to_next_step(english, self.now))
 		dutch = self.make(rules.DUTCH, starts_at=self.now + HOUR, ends_at=self.now + 2 * HOUR)
 		self.assertIsNone(engine._seconds_to_next_step(dutch, self.now))
-

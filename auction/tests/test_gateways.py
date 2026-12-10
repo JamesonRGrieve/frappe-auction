@@ -375,7 +375,6 @@ class RazorpayTest(unittest.TestCase):
 		replay.assert_done()
 
 
-
 class RefusalsTest(unittest.TestCase):
 	"""Each adapter's refusal paths, and the base adapter's calls every gateway must implement."""
 
