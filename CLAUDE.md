@@ -61,5 +61,7 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
 - Runner jobs run in a `systemd-run --user --scope -p MemoryMax=…` with `BENCH_CGROUPS=disabled`, so the
   containers stay in the scope and count against the cap; the job checks mariadbd's cgroup after `up`. On a loaded
   runner MariaDB's first start can outlast the default wait: raise `BENCH_DB_READY_ATTEMPTS`.
+- Never write a time-zone abbreviation into a test: compute it from `ZoneInfo` at run time (FDM, 2026-12-10).
+  tz databases differ: Alberta's move to UTC-6 year-round reads "CST" in the CI image and "MST" on an older host.
 - `tests/test_engine.py` runs on the real ERPNext test DB. `open_and_close_due` commits, so tests use their own
   lot item and clear its auctions in `setUp`. Engine calls take `now` so tests set the clock.
