@@ -6,7 +6,7 @@ from frappe import _
 from frappe.utils import get_datetime
 from frappe.website.website_generator import WebsiteGenerator
 
-from auction import engine, holds, rules, settlement, stores
+from auction import display, engine, holds, rules, settlement, stores
 
 # Once anyone has bid, these are part of the deal the bidders took and can't change.
 TERMS_FIELDS = (
@@ -120,4 +120,7 @@ class Auction(WebsiteGenerator):
 			raise frappe.PageDoesNotExistError
 		context.no_cache = 1
 		context.state = engine.public_state(self, frappe.session.user)
+		context.headline = display.headline(context.state)
+		context.lot_image = display.lot_image(self)
+		context.lot_description = display.lot_description(self)
 		context.parents = [{"route": "auctions", "title": _("Auctions")}]

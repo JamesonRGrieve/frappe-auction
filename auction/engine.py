@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_datetime, now_datetime
+from frappe.utils import cint, flt, fmt_money, get_datetime, now_datetime
 
-from auction import holds, notify, rules, settlement
+from auction import display, holds, notify, rules, settlement
 from auction.rules import Bid, BidRejected
 
 if TYPE_CHECKING:
@@ -775,6 +775,8 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 		"bid_count": cint(auction.bid_count),
 		"seconds_to_start": max(0, int((starts - now).total_seconds())),
 		"seconds_to_end": max(0, int((ends - now).total_seconds())),
+		"starts_at_text": display.site_time(starts),
+		"ends_at_text": display.site_time(ends),
 		"signed_in": signed_in,
 		"payment_timing": auction.payment_timing or AFTER_CLOSE,
 	}
@@ -834,7 +836,44 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 		state["you_won"] = signed_in and auction.winning_bidder == user
 	if signed_in and holds_payment(auction):
 		state["your_hold"] = _latest_hold(auction, user)
+	state["history"] = bid_history(auction, rows, user if signed_in else None)
 	return state
+
+
+HISTORY_LIMIT = 20
+
+
+def bid_history(auction: Auction, rows: list[Any], user: str | None) -> list[dict[str, Any]]:
+	"""The lot's public history, newest first: on English each bid that moved the shown price or the lead, with
+	the price it showed and who led at it; on Dutch each purchase. Bidders are numbered in the order they first
+	took part, and the visitor's own entries are marked. Sealed, Uniform Price and Best Offer show none: their
+	bids are blind or private."""
+	labels: dict[str, int] = {}
+	for row in rows:
+		labels.setdefault(row.bidder, len(labels) + 1)
+
+	def entry(bidder: str, placed: Any, price: Any, qty: Any = None) -> dict[str, Any]:
+		return {
+			"at": display.site_time(placed),
+			"bidder": _("Bidder {0}").format(labels[bidder]),
+			"yours": bidder == user,
+			"price": flt(price),
+			"price_text": fmt_money(price, currency=auction.currency),
+			"qty": rules.units_text(_qty(qty)) if qty is not None else None,
+		}
+
+	if auction.auction_type == rules.ENGLISH:
+		terms = _terms(auction)
+		moves = rules.english_price_history(
+			[_as_bid(row) for row in rows], terms["start"], terms["increment"], terms["reserve"]
+		)
+		# Each line names who led at that price, not who bid: a runner-up's bid lifts the leader's price.
+		history = [entry(standing.leader, bid.placed, standing.price) for bid, standing in moves]
+	elif auction.auction_type == rules.DUTCH:
+		history = [entry(row.bidder, row.placed_at, row.amount, row.qty) for row in rows]
+	else:
+		history = []
+	return history[::-1][:HISTORY_LIMIT]
 
 
 def _latest_hold(auction: Auction, user: str) -> dict[str, Any] | None:

@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What the screen review asked for (FDM, 2026-12-10): times in the site's zone with the zone named, the item's
+picture and description when the auction has none, the headline figures rendered by the server, the public bid
+history, and the desk's live figures for staff only."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from unittest.mock import patch
+
+import frappe
+
+from auction import api, display, engine, rules
+from auction.tests.test_engine import HOUR, LOT, AuctionTestCase, user
+from auction.tests.test_pages import render_page
+
+PICTURE = "/files/auction-lot.png"
+
+
+def state(**values: Any) -> dict[str, Any]:
+	base = {
+		"auction_type": rules.ENGLISH,
+		"currency": "INR",
+		"status": "Open",
+		"bid_count": 0,
+		"current_price": None,
+		"minimum_bid": 10,
+		"seconds_to_start": 0,
+		"seconds_to_end": 3600,
+	}
+	return base | values
+
+
+class TestSiteTime(AuctionTestCase):
+	def test_a_time_reads_in_the_sites_zone_with_the_zone_named(self) -> None:
+		# The screen review's lot: 18:52:07 on the site's clock. It is stored in the site's zone, so it is named,
+		# never converted; the desk's date fields show the user's zone instead.
+		with patch("auction.display.get_system_timezone", return_value="America/Edmonton"):
+			winter = display.site_time(datetime(2026, 12, 13, 18, 52, 7))
+			summer = display.site_time("2026-07-01 09:00:00")
+		self.assertTrue(winter.endswith(" MST"), winter)
+		self.assertIn("18:52", winter)
+		self.assertTrue(summer.endswith(" MDT"), summer)
+
+
+class TestLot(AuctionTestCase):
+	def item_has(self, **values: Any) -> None:
+		old = frappe.db.get_value("Item", LOT, list(values), as_dict=True)
+		frappe.db.set_value("Item", LOT, values)
+		self.addCleanup(frappe.db.set_value, "Item", LOT, dict(old))
+
+	def test_an_auction_without_a_picture_or_description_shows_the_items(self) -> None:
+		self.item_has(image=PICTURE, description="<p>Sealed booster box</p>")
+		auction = self.make(rules.ENGLISH)
+		self.assertEqual((auction.image, auction.description), (PICTURE, "<p>Sealed booster box</p>"))
+		frappe.db.set_value("Auction", auction.name, {"image": None, "description": None})
+		auction = self.reload(auction)
+		self.assertEqual(display.lot_image(auction), PICTURE)
+		self.assertEqual(display.lot_description(auction), "<p>Sealed booster box</p>")
+		frappe.db.commit()
+		body = render_page(f"/{auction.route}")[1]
+		self.assertIn(PICTURE, body)
+		self.assertIn("Sealed booster box", body)
+		self.assertIn(PICTURE, render_page("/auctions")[1])
+
+	def test_an_auctions_own_picture_wins_and_none_shows_nothing(self) -> None:
+		self.item_has(image=None, description=None)
+		auction = self.make(rules.ENGLISH, image="/files/own.png")
+		self.assertEqual(display.lot_image(auction), "/files/own.png")
+		bare = self.make(rules.ENGLISH)
+		self.assertIsNone(display.lot_image(bare))
+		self.assertIsNone(display.lot_description(bare))
+
+	def test_the_patch_gives_older_auctions_the_items_picture(self) -> None:
+		from auction.patches import fill_lot_images
+
+		auction = self.make(rules.ENGLISH)
+		self.item_has(image=PICTURE)
+		frappe.db.set_value("Auction", auction.name, "image", None)
+		fill_lot_images.execute()  # auction.patches.fill_lot_images
+		self.assertEqual(self.reload(auction).image, PICTURE)
+
+
+class TestHeadline(AuctionTestCase):
+	def test_each_format_reads_as_its_page_shows_it(self) -> None:
+		cases = [
+			(state(), "Starting bid"),
+			(state(current_price=31, bid_count=2, reserve_met=False), "2 bids · reserve not met"),
+			(state(auction_type=rules.SEALED, bid_count=3), "Lowest bid"),
+			(state(auction_type=rules.SEALED, current_price=40, status="Sold"), "Winning price"),
+			(state(auction_type=rules.BEST_OFFER, asking_price=100), "Asking price"),
+			(state(auction_type=rules.BEST_OFFER, asking_price=100, current_price=90), "Sold"),
+			(state(auction_type=rules.DUTCH, current_price=90, units_left=2, floor_price=40), "2 left"),
+		]
+		for given, note in cases:
+			with self.subTest(note):
+				self.assertIn(note, display.headline(given)["note"])
+		self.assertIn("31", display.headline(cases[1][0])["price"])
+		self.assertEqual(display.headline(cases[2][0])["price"], "")
+
+	def test_the_time_line_counts_to_the_start_or_the_end(self) -> None:
+		self.assertEqual(display.headline(state(seconds_to_start=65))["time"], "Starts in 1m 5s")
+		self.assertEqual(display.headline(state())["time"], "Ends in 1h 0m 0s")
+		self.assertEqual(display.headline(state(seconds_to_end=0))["time"], "Closing…")
+		self.assertEqual(display.headline(state(status="Unsold"))["time"], "Unsold")
+
+
+class TestHistory(AuctionTestCase):
+	def test_english_shows_each_move_of_the_price_never_a_maximum(self) -> None:
+		auction = self.make(rules.ENGLISH)
+		self.bid(auction, "ann", "50", self.now - 3 * HOUR / 4)
+		self.bid(auction, "bob", "30", self.now - HOUR / 2)
+		self.bid(auction, "ann", "60", self.now - HOUR / 4)
+		history = engine.public_state(self.reload(auction), user("bob"), self.now)["history"]
+		self.assertEqual(
+			[(row["bidder"], row["price"], row["yours"]) for row in history],
+			[("Bidder 1", 31, False), ("Bidder 1", 10, False)],
+		)
+		self.assertNotIn("50", str([row["price_text"] for row in history]))
+		frappe.db.commit()
+		body = render_page(f"/{auction.route}")[1]
+		self.assertIn("Bid history", body)
+		self.assertIn("Bidder 1", body)
+
+	def test_dutch_shows_each_purchase_with_its_units(self) -> None:
+		auction = self.make(rules.DUTCH, quantity=3)
+		engine.accept_price(auction.name, "2", user("ann"), self.now)
+		history = engine.public_state(self.reload(auction), user("ann"), self.now)["history"]
+		self.assertEqual([(row["bidder"], row["qty"], row["yours"]) for row in history], [("Bidder 1", "2", True)])
+
+	def test_blind_and_offer_formats_show_none(self) -> None:
+		sealed = self.make(rules.SEALED)
+		self.bid(sealed, "ann", "40")
+		self.assertEqual(engine.public_state(self.reload(sealed), "Guest", self.now)["history"], [])
+		self.assertEqual(engine.public_state(self.make(rules.BEST_OFFER), "Guest", self.now)["history"], [])
+
+
+class TestDeskState(AuctionTestCase):
+	def tearDown(self) -> None:
+		frappe.set_user("Administrator")
+		super().tearDown()
+
+	def test_staff_get_the_live_figures_and_a_buyer_is_refused(self) -> None:
+		auction = self.make(rules.ENGLISH, reserve_price=40)
+		self.bid(auction, "ann", "20")
+		live = api.desk_state(auction.name)
+		self.assertEqual((live["bid_count"], live["reserve_met"]), (1, False))
+		self.assertIn("reserve not met", live["headline"]["note"])
+		self.assertTrue(live["ends_at_text"])
+		frappe.set_user(user("bob"))
+		with self.assertRaises(frappe.PermissionError):
+			api.desk_state(auction.name)
+
+	def test_the_list_page_shows_price_bids_and_time_left(self) -> None:
+		auction = self.make(rules.ENGLISH, title="Card lot")
+		self.bid(auction, "ann", "20")
+		self.bid(auction, "bob", "15")
+		frappe.db.commit()
+		body = render_page("/auctions")[1]
+		self.assertIn("Card lot", body)
+		self.assertIn("2 bids", body)
+		self.assertIn("Ends in", body)

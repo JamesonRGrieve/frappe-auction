@@ -18,7 +18,13 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
 - `settle()` runs as Administrator (`_as_administrator`): a Dutch buyer's request and the scheduler both create
   accounting documents the buyer may not.
 - `public_state()` is the only thing the web page sees. Never add another bidder's identity or maximum, or a
-  sealed amount before the close.
+  sealed amount before the close. Its `history` numbers bidders ("Bidder 2") and shows English prices as they
+  were shown, never a maximum. The desk's live head (`api.desk_state`) is the same state seen as a guest.
+- `display.py` renders what pages and the desk show: headline text (so pages read right before any script
+  runs), the item's picture and description when the auction has none, and `site_time`. Datetimes are stored in
+  the site's zone: show them in it with the zone named, never unlabelled. The desk's own Datetime fields show
+  the user's zone, so desk JS counts down from the server's seconds, and a "now" compared with stored values is
+  `frappe.datetime.system_datetime()`, never `now_datetime()` (the user's zone).
 - Every bid, purchase or offer is an `Auction Bid` row made by `_make_row` (checked) and `_submit_row`. After
   Close: `_apply` gives it effect at once. Authorize at Bid: it waits uncounted (`hold_status` Awaiting
   Authorization) until `hold_authorized`, which runs `_check` again **before** counting the row, then `_apply`.

@@ -12,7 +12,7 @@ from typing import Any
 import frappe
 from frappe import _
 
-from auction import engine, holds, stores
+from auction import display, engine, holds, stores
 from auction.gateways.base import HoldRefused
 from auction.rules import BidRejected
 
@@ -38,6 +38,16 @@ def _refusals(title: str) -> Iterator[None]:
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_state(auction: str) -> dict[str, Any]:
 	return engine.public_state(_published(auction), frappe.session.user)
+
+
+@frappe.whitelist(methods=["GET"])
+def desk_state(auction: str) -> dict[str, Any]:
+	"""The live figures for the Auction form's head: what a visitor sees (so sealed bids stay hidden until the
+	close), with the headline text and times in the site's zone, for anyone who may read the auction."""
+	doc = frappe.get_doc("Auction", auction)
+	doc.check_permission("read")
+	state = engine.public_state(doc, "Guest")
+	return state | {"headline": display.headline(state)}
 
 
 @frappe.whitelist(methods=["POST"])

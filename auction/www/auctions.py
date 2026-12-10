@@ -1,23 +1,38 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""/auctions: the published auctions that are open or coming up, soonest to end first."""
+"""/auctions: the published auctions that are open or coming up, soonest to end first, each with its picture,
+price, bid count and time left as its own page shows them."""
 
 from __future__ import annotations
+
+from typing import Any
 
 import frappe
 from frappe import _
 
-from auction import stores
+from auction import display, engine, stores
 from auction.engine import CLOSED_STATUSES
 
 no_cache = 1
-FIELDS = ["title", "route", "image", "auction_type", "status", "starts_at", "ends_at"]
 
 
 def get_context(context: frappe._dict) -> None:
 	context.title = _("Auctions")
-	context.auctions = frappe.get_all(
+	names = frappe.get_all(
 		"Auction",
 		filters={"published": 1, "status": ["not in", CLOSED_STATUSES], **stores.filters()},
-		fields=FIELDS,
+		pluck="name",
 		order_by="ends_at asc",
+	)
+	context.auctions = [_card(frappe.get_doc("Auction", name)) for name in names]
+
+
+def _card(auction: Any) -> frappe._dict:
+	state = engine.public_state(auction, frappe.session.user)
+	return frappe._dict(
+		title=auction.title,
+		route=auction.route,
+		auction_type=auction.auction_type,
+		image=display.lot_image(auction),
+		headline=display.headline(state),
+		state=state,
 	)

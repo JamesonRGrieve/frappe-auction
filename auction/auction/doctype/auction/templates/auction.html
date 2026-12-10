@@ -4,12 +4,12 @@
 {% block page_content %}
 <div class="auction-page" data-auction="{{ doc.name | e }}">
 	<div class="row">
-		{% if doc.image %}
+		{% if lot_image %}
 		<div class="col-md-5 mb-4">
-			<img class="img-fluid rounded" src="{{ doc.image | e }}" alt="{{ doc.title | e }}">
+			<img class="img-fluid rounded" src="{{ lot_image | e }}" alt="{{ doc.title | e }}">
 		</div>
 		{% endif %}
-		<div class="{{ 'col-md-7' if doc.image else 'col-12' }}">
+		<div class="{{ 'col-md-7' if lot_image else 'col-12' }}">
 			<h1>{{ doc.title | e }}</h1>
 			<p class="text-muted">
 				{{ _(doc.auction_type) }} {{ _("auction") }}
@@ -26,9 +26,13 @@
 			</p>
 
 			<div class="auction-panel card p-3 mb-4" aria-live="polite">
-				<div class="auction-status h5 mb-2"></div>
-				<div class="auction-price display-6 mb-1"></div>
-				<div class="auction-note text-muted mb-3"></div>
+				<div class="auction-status h5 mb-2">{{ headline.time | e }}</div>
+				<div class="auction-price display-6 mb-1">{{ headline.price | e }}</div>
+				<div class="auction-note text-muted mb-1">{{ headline.note | e }}</div>
+				<div class="auction-times small text-muted mb-3">
+					{{ _("Starts") }} {{ state.starts_at_text | e }} · {{ _("Ends") }}
+					<span class="auction-ends">{{ state.ends_at_text | e }}</span>
+				</div>
 				<form class="auction-form" hidden>
 					<label class="form-label auction-input-label" for="auction-input"></label>
 					<div class="input-group">
@@ -43,8 +47,32 @@
 				<div class="auction-own small mt-2"></div>
 			</div>
 
-			{% if doc.description %}
-			<div class="auction-description">{{ doc.description }}</div>
+			{% if lot_description %}
+			<h2 class="h5">{{ _("Description") }}</h2>
+			<div class="auction-description mb-4">{{ lot_description }}</div>
+			{% endif %}
+
+			{% if doc.auction_type in ("English", "Dutch") %}
+			<h2 class="h5">{{ _("Bid history") if doc.auction_type == "English" else _("Purchases") }}</h2>
+			<p class="auction-history-empty text-muted"{% if state.history %} hidden{% endif %}>{{ _("None yet.") }}</p>
+			<table class="table table-sm auction-history"{% if not state.history %} hidden{% endif %}>
+				<thead>
+					<tr>
+						<th scope="col">{{ _("Bidder") }}</th>
+						<th scope="col" class="text-end text-right">{{ _("Price") }}</th>
+						<th scope="col">{{ _("When") }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					{% for row in state.history %}
+					<tr>
+						<td>{{ row.bidder | e }}{% if row.yours %} ({{ _("you") }}){% endif %}{% if row.qty %} × {{ row.qty }}{% endif %}</td>
+						<td class="text-end text-right">{{ row.price_text | e }}</td>
+						<td>{{ row.at | e }}</td>
+					</tr>
+					{% endfor %}
+				</tbody>
+			</table>
 			{% endif %}
 		</div>
 	</div>
@@ -120,6 +148,27 @@
 		}
 		el("price").textContent = price;
 		el("note").textContent = note;
+		el("ends").textContent = state.ends_at_text;
+
+		const table = el("history");
+		if (table) {
+			const body = table.querySelector("tbody");
+			body.replaceChildren(
+				...state.history.map((row) => {
+					const tr = document.createElement("tr");
+					const who = `${row.bidder}${row.yours ? ` (${t("you")})` : ""}${row.qty ? ` × ${row.qty}` : ""}`;
+					for (const [text, end] of [[who, false], [row.price_text, true], [row.at, false]]) {
+						const td = document.createElement("td");
+						td.textContent = text;
+						if (end) td.className = "text-end text-right";
+						tr.append(td);
+					}
+					return tr;
+				})
+			);
+			table.hidden = !state.history.length;
+			el("history-empty").hidden = !!state.history.length;
+		}
 
 		const form = el("form");
 		form.hidden = !(live && state.signed_in);

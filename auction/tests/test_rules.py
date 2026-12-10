@@ -262,5 +262,31 @@ class OfferTest(unittest.TestCase):
 			self.decide("0")
 
 
+class HistoryTest(unittest.TestCase):
+	def test_only_bids_that_moved_the_price_or_the_lead_are_shown(self) -> None:
+		bids = [
+			bid("ann", "50", 1),
+			bid("bob", "30", 2),
+			bid("ann", "60", 3),  # the leader raises her own maximum: nothing shown moves
+			bid("cat", "70", 4),
+		]
+		history = rules.english_price_history(bids, START, INCREMENT, None)
+		self.assertEqual(
+			[(b.bidder, s.leader, s.price) for b, s in history],
+			[("ann", "ann", Decimal("10.00")), ("bob", "ann", Decimal("31.00")), ("cat", "cat", Decimal("61.00"))],
+		)
+
+	def test_no_bids_have_no_history(self) -> None:
+		self.assertEqual(rules.english_price_history([], START, INCREMENT, None), [])
+
+
+class DurationTest(unittest.TestCase):
+	def test_a_countdown_drops_leading_zero_units(self) -> None:
+		self.assertEqual(rules.duration_text(5), "0m 5s")
+		self.assertEqual(rules.duration_text(3 * 3600 + 65), "3h 1m 5s")
+		self.assertEqual(rules.duration_text(2 * 86400 + 4), "2d 0h 0m 4s")
+		self.assertEqual(rules.duration_text(-3), "0m 0s")
+
+
 if __name__ == "__main__":
 	unittest.main()

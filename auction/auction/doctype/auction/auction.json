@@ -7,6 +7,8 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "live_section",
+  "live_summary",
   "title",
   "item",
   "item_name",
@@ -62,6 +64,17 @@
  ],
  "fields": [
   {
+   "fieldname": "live_section",
+   "fieldtype": "Section Break",
+   "label": "Live",
+   "depends_on": "eval:!doc.__islocal"
+  },
+  {
+   "fieldname": "live_summary",
+   "fieldtype": "HTML",
+   "label": "Live Figures"
+  },
+  {
    "fieldname": "title",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -113,7 +126,7 @@
   },
   {
    "default": "1",
-   "description": "English, Sealed and Best Offer: the lot's size, sold together. Dutch and Uniform Price: units on offer; each buyer takes or bids for as many as they choose. Every price is a unit price: a lot of 3 sells at 3 × the price.",
+   "description": "Units in the lot (English, Sealed, Best Offer) or on offer (Dutch, Uniform Price). Prices are per unit.",
    "fieldname": "quantity",
    "fieldtype": "Float",
    "label": "Quantity",
@@ -130,7 +143,9 @@
   {
    "fieldname": "description",
    "fieldtype": "Text Editor",
-   "label": "Description"
+   "label": "Description",
+   "fetch_from": "item.description",
+   "fetch_if_empty": 1
   },
   {
    "fieldname": "format_section",
@@ -150,7 +165,7 @@
   {
    "default": "Second Price",
    "depends_on": "eval:doc.auction_type=='Sealed'",
-   "description": "First Price: the winner pays their bid. Second Price: the winner pays the runner-up's bid (or the start price or reserve, if higher).",
+   "description": "First Price: the winner pays their bid. Second Price: the runner-up's bid.",
    "fieldname": "sealed_pricing",
    "fieldtype": "Select",
    "label": "Sealed Pricing",
@@ -158,7 +173,7 @@
    "options": "First Price\nSecond Price"
   },
   {
-   "description": "English and Sealed: the lowest first bid. Uniform Price: the lowest bid a unit. Dutch: where the price starts.",
+   "description": "The lowest first bid. Dutch: the opening price.",
    "fieldname": "start_price",
    "fieldtype": "Currency",
    "label": "Start Price",
@@ -168,7 +183,7 @@
   },
   {
    "depends_on": "eval:!['Dutch','Best Offer'].includes(doc.auction_type)",
-   "description": "Never shown. Below it the lot goes unsold. Blank: no reserve.",
+   "description": "Never shown. Below it the lot goes unsold.",
    "fieldname": "reserve_price",
    "fieldtype": "Currency",
    "label": "Reserve Price",
@@ -176,7 +191,7 @@
   },
   {
    "depends_on": "eval:['English','Sealed','Best Offer'].includes(doc.auction_type)",
-   "description": "English: offered until the first bid (or, with a reserve, until the reserve is met). Sealed: until the close. Best Offer: the asking price. Blank: no Buy It Now (required for Best Offer).",
+   "description": "Blank: no Buy It Now. Best Offer: the asking price (required).",
    "fieldname": "buy_now_price",
    "fieldtype": "Currency",
    "label": "Buy It Now Price",
@@ -185,7 +200,7 @@
   },
   {
    "depends_on": "eval:doc.auction_type=='Best Offer'",
-   "description": "Offers at or above this are accepted at once. Blank: the seller decides.",
+   "description": "Blank: you decide.",
    "fieldname": "auto_accept_offer",
    "fieldtype": "Currency",
    "label": "Auto-Accept Offers From",
@@ -193,7 +208,7 @@
   },
   {
    "depends_on": "eval:doc.auction_type=='Best Offer'",
-   "description": "Offers below this are declined at once. Blank: the seller decides.",
+   "description": "Blank: you decide.",
    "fieldname": "auto_decline_offer",
    "fieldtype": "Currency",
    "label": "Auto-Decline Offers Below",
@@ -214,7 +229,7 @@
   {
    "default": "2",
    "depends_on": "eval:doc.auction_type=='English'",
-   "description": "A bid this close to the end moves the end to this long after the bid. 0: never.",
+   "description": "A bid this close to the end moves the end this far past it. 0: never.",
    "fieldname": "extend_window_minutes",
    "fieldtype": "Int",
    "label": "Extend on Late Bid (Minutes)",
@@ -254,7 +269,6 @@
   {
    "fieldname": "starts_at",
    "fieldtype": "Datetime",
-   "in_list_view": 1,
    "label": "Starts At",
    "reqd": 1,
    "search_index": 1
@@ -264,7 +278,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "English: a late bid can move this.",
+   "description": "A late English bid can move this.",
    "fieldname": "ends_at",
    "fieldtype": "Datetime",
    "in_list_view": 1,
@@ -275,11 +289,12 @@
   {
    "fieldname": "settlement_section",
    "fieldtype": "Section Break",
-   "label": "Settlement"
+   "label": "Settlement",
+   "collapsible": 1
   },
   {
    "default": "Sales Order",
-   "description": "The document a sale makes for the buyer, submitted.",
+   "description": "Made and submitted for the buyer on a sale.",
    "fieldname": "settle_as",
    "fieldtype": "Select",
    "label": "Settle As",
@@ -288,7 +303,7 @@
   },
   {
    "default": "After Close",
-   "description": "After Close: the buyer pays once they have won (a Payment Request, when a gateway is set). Authorize at Bid: the buyer's card is held for each bid, purchase or offer, captured when they win and released when they are outbid or lose; needs a gateway that can hold payments.",
+   "description": "Authorize at Bid holds the buyer's card for each bid; it needs a gateway that holds.",
    "fieldname": "payment_timing",
    "fieldtype": "Select",
    "label": "Payment Timing",
@@ -307,7 +322,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "After Close: the buyer is emailed a Payment Request through this gateway (blank: no Payment Request; staff collect payment). Authorize at Bid: the gateway that holds and captures the payment.",
+   "description": "Sends the winner a Payment Request, or holds cards under Authorize at Bid.",
    "fieldname": "payment_gateway_account",
    "fieldtype": "Link",
    "label": "Payment Gateway Account",
@@ -321,12 +336,13 @@
    "non_negative": 1,
    "default": "0",
    "depends_on": "eval:['English','Sealed'].includes(doc.auction_type)",
-   "description": "0 keeps the sale whatever happens. Otherwise, a winner who hasn't paid in full this many hours after the close loses the lot: their order or invoice and its Payment Request are cancelled, and the lot is sold to the next highest bidder at their own highest bid, who gets the same time to pay."
+   "description": "Unpaid after this, the lot passes to the next bidder. 0: never."
   },
   {
    "fieldname": "web_section",
    "fieldtype": "Section Break",
-   "label": "Web Page"
+   "label": "Web Page",
+   "collapsible": 1
   },
   {
    "default": "0",
@@ -349,7 +365,8 @@
   {
    "fieldname": "status_section",
    "fieldtype": "Section Break",
-   "label": "Status"
+   "label": "Status",
+   "collapsible": 1
   },
   {
    "default": "Scheduled",
@@ -364,13 +381,14 @@
    "search_index": 1
   },
   {
-   "description": "English: the leading price. Sealed and Uniform Price: blank until the close, then the price paid. Dutch: the last price paid. Best Offer: the price sold at.",
+   "description": "Sealed and Uniform Price: blank until the close.",
    "fieldname": "current_price",
    "fieldtype": "Currency",
    "label": "Current Price",
    "no_copy": 1,
    "options": "currency",
-   "read_only": 1
+   "read_only": 1,
+   "in_list_view": 1
   },
   {
    "default": "0",
@@ -378,7 +396,8 @@
    "fieldtype": "Int",
    "label": "Bids",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "in_list_view": 1
   },
   {
    "fieldname": "column_break_status",
@@ -447,7 +466,7 @@
   },
   {
    "depends_on": "settlement_error",
-   "description": "Settling this auction failed with this error and is not retried. Fix the cause, then clear this to retry within a minute.",
+   "description": "Settling failed with this error. Fix the cause, then clear it to retry.",
    "fieldname": "settlement_error",
    "fieldtype": "Small Text",
    "label": "Settlement Error",
@@ -464,7 +483,7 @@
    "link_fieldname": "auction"
   }
  ],
- "modified": "2026-12-09 08:00:00.000000",
+ "modified": "2026-12-10 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Auction",
  "name": "Auction",

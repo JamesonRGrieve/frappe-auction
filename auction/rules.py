@@ -243,3 +243,31 @@ def offer_decision(amount: Decimal, asking: Decimal, auto_accept: Decimal | None
 	if auto_decline and amount < auto_decline:
 		return OFFER_DECLINED
 	return OFFER_PENDING
+
+
+def english_price_history(
+	bids: Iterable[Bid], start: Decimal, increment: Decimal, reserve: Decimal | None
+) -> list[tuple[Bid, Standing]]:
+	"""Each bid that moved an English auction's shown price or changed its leader, with the standing it left,
+	oldest first. It shows only what the live price already showed at the time: never a bidder's maximum."""
+	seen: list[Bid] = []
+	history: list[tuple[Bid, Standing]] = []
+	previous = NO_BIDS
+	for bid in sorted(bids, key=lambda b: b.placed):
+		seen.append(bid)
+		standing = english_standing(seen, start, increment, reserve)
+		if (standing.price, standing.leader) != (previous.price, previous.leader):
+			history.append((bid, standing))
+		previous = standing
+	return history
+
+
+def duration_text(seconds: int) -> str:
+	"""A countdown as the auction pages write it: `2d 3h 4m 5s`, dropping leading zero units."""
+	days, rest = divmod(max(0, seconds), 86400)
+	hours, rest = divmod(rest, 3600)
+	minutes, secs = divmod(rest, 60)
+	parts = [f"{days}d"] if days else []
+	if days or hours:
+		parts.append(f"{hours}h")
+	return " ".join([*parts, f"{minutes}m", f"{secs}s"])
