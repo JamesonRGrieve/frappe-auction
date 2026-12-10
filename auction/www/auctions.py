@@ -31,7 +31,7 @@ def _card(auction: Any) -> frappe._dict:
 	return frappe._dict(
 		title=auction.title,
 		route=auction.route,
-		auction_type=auction.auction_type,
+		format_label=display.format_label(auction.auction_type),
 		image=display.lot_image(auction),
 		headline=display.headline(state),
 		state=state,

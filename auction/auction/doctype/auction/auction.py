@@ -121,6 +121,7 @@ class Auction(WebsiteGenerator):
 		context.no_cache = 1
 		context.state = engine.public_state(self, frappe.session.user)
 		context.headline = display.headline(context.state)
+		context.format_label = display.format_label(self.auction_type)
 		context.lot_image = display.lot_image(self)
 		context.lot_description = display.lot_description(self)
 		context.parents = [{"route": "auctions", "title": _("Auctions")}]

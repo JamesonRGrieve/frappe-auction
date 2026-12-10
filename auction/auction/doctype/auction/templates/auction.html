@@ -12,7 +12,7 @@
 		<div class="{{ 'col-md-7' if lot_image else 'col-12' }}">
 			<h1>{{ doc.title | e }}</h1>
 			<p class="text-muted">
-				{{ _(doc.auction_type) }} {{ _("auction") }}
+				{{ format_label | e }}
 				{% if doc.auction_type == "Sealed" %}
 				· {{ _("bids stay hidden until the close") }}
 				{% elif doc.auction_type == "Dutch" %}
@@ -20,7 +20,7 @@
 				{% elif doc.auction_type == "Uniform Price" %}
 				· {{ _("bids stay hidden; every winner pays the lowest winning bid") }}
 				{% elif doc.auction_type == "Best Offer" %}
-				· {{ _("buy at the asking price, or make an offer") }}
+				· {{ _("buy at the asking price, or offer less") }}
 				{% endif %}
 				{% if doc.quantity != 1 %} · {{ _("Quantity") }}: {{ doc.get_formatted("quantity") }}{% endif %}
 			</p>

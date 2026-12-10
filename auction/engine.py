@@ -772,7 +772,6 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 		"open": is_open(auction, now),
 		"currency": auction.currency,
 		"quantity": flt(auction.quantity),
-		"bid_count": cint(auction.bid_count),
 		"seconds_to_start": max(0, int((starts - now).total_seconds())),
 		"seconds_to_end": max(0, int((ends - now).total_seconds())),
 		"starts_at_text": display.site_time(starts),
@@ -781,7 +780,10 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 		"payment_timing": auction.payment_timing or AFTER_CLOSE,
 	}
 	rows = _bid_rows(auction.name, ROW_TYPE.get(auction.auction_type, BID))
-	own = [row for row in rows if row.bidder == user] if signed_in else []
+	# Counted from the rows the history is drawn from, never the stored `bid_count`, so the page can't say
+	# "0 bids" over a history line (a row made outside the engine, as a seed does, never updates the field).
+	state["bid_count"] = len(rows)
+	own =[row for row in rows if row.bidder == user] if signed_in else []
 	your_best = flt(max(row.amount for row in own)) if own else None
 	standing = rules.NO_BIDS
 	if auction.auction_type == rules.ENGLISH:

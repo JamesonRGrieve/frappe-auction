@@ -19,7 +19,10 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
   accounting documents the buyer may not.
 - `public_state()` is the only thing the web page sees. Never add another bidder's identity or maximum, or a
   sealed amount before the close. Its `history` numbers bidders ("Bidder 2") and shows English prices as they
-  were shown, never a maximum. The desk's live head (`api.desk_state`) is the same state seen as a guest.
+  were shown, never a maximum. The desk's live head (`api.desk_state`) is the same state seen as a guest. Its
+  `bid_count` is counted from the rows the history is drawn from; the stored `Auction.bid_count` (the desk
+  list's) moves only through the engine, so a row inserted any other way (a seed) shows on pages but not there.
+  Buyers read `display.format_label` ("Live bidding"), never the doctype's format name.
 - `display.py` renders what pages and the desk show: headline text (so pages read right before any script
   runs), the item's picture and description when the auction has none, and `site_time`. Datetimes are stored in
   the site's zone: show them in it with the zone named, never unlabelled. The desk's own Datetime fields show

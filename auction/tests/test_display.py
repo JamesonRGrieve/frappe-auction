@@ -129,6 +129,42 @@ class TestHistory(AuctionTestCase):
 		self.assertIn("Bid history", body)
 		self.assertIn("Bidder 1", body)
 
+	def test_the_count_the_history_and_the_price_agree(self) -> None:
+		# The marketing shots (FDM, 2026-12-10): "0 bids" over a history line, from a bid row a seed inserted
+		# without the engine, so the stored count never moved. Each bid here is the minimum, so the price is the
+		# top bid; a higher maximum would stay hidden and the price would stop one increment over the runner-up.
+		auction = self.make(rules.ENGLISH, start_price=1200, bid_increment=50, title="Cedar canoe")
+		self.bid(auction, "ann", "1200", self.now - HOUR / 2)
+		self.bid(auction, "bob", "1250", self.now - HOUR / 4)
+		state = engine.public_state(self.reload(auction), "Guest", self.now)
+		self.assertEqual((state["bid_count"], len(state["history"]), state["current_price"]), (2, 2, 1250))
+		self.assertEqual(display.headline(state)["note"], "2 bids")
+		frappe.db.commit()
+		body = render_page(f"/{auction.route}")[1]
+		self.assertIn("2 bids", body)
+		self.assertEqual(body.count("Bidder "), 2)
+
+	def test_a_bid_row_made_outside_the_engine_is_still_counted(self) -> None:
+		auction = self.make(rules.ENGLISH, start_price=1200, bid_increment=50)
+		frappe.get_doc(
+			{
+				"doctype": "Auction Bid",
+				"auction": auction.name,
+				"bid_type": engine.BID,
+				"bidder": user("ann"),
+				"customer": engine.customer_for(user("ann")),
+				"amount": 1350,
+				"qty": 1,
+				"placed_at": self.now,
+			}
+		).insert(ignore_permissions=True)
+		auction = self.reload(auction)
+		self.assertEqual(auction.bid_count, 0)
+		state = engine.public_state(auction, "Guest", self.now)
+		# One bidder alone leads at the opening price; the 1350 is a maximum and never shows.
+		self.assertEqual((state["bid_count"], state["current_price"]), (1, 1200))
+		self.assertEqual([row["price"] for row in state["history"]], [1200])
+
 	def test_dutch_shows_each_purchase_with_its_units(self) -> None:
 		auction = self.make(rules.DUTCH, quantity=3)
 		engine.accept_price(auction.name, "2", user("ann"), self.now)
@@ -167,3 +203,25 @@ class TestDeskState(AuctionTestCase):
 		self.assertIn("Card lot", body)
 		self.assertIn("2 bids", body)
 		self.assertIn("Ends in", body)
+		self.assertIn("Live bidding", body)
+		self.assertIn('card-title mt-0">Card lot', body)
+		self.assertNotIn(">English<", body)
+
+
+class TestFormatLabel(AuctionTestCase):
+	def test_buyers_read_a_plain_label_never_the_doctypes_format_name(self) -> None:
+		self.assertEqual(
+			{kind: display.format_label(kind) for kind in display.FORMAT_LABELS},
+			{
+				rules.ENGLISH: "Live bidding",
+				rules.DUTCH: "Falling price",
+				rules.SEALED: "Sealed bids",
+				rules.UNIFORM: "Sealed bids",
+				rules.BEST_OFFER: "Make an offer",
+			},
+		)
+		auction = self.make(rules.ENGLISH, title="Label lot")
+		frappe.db.commit()
+		body = render_page(f"/{auction.route}")[1]
+		self.assertIn("Live bidding", body)
+		self.assertNotIn("English auction", body)

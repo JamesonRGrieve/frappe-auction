@@ -25,6 +25,20 @@ def site_time(value: datetime | str, zone: str | None = None) -> str:
 	return f"{format_datetime(moment)} {name}"
 
 
+# What a buyer reads for each format: the doctype's names ("English", "Uniform Price") are staff terms.
+FORMAT_LABELS = {
+	rules.ENGLISH: "Live bidding",
+	rules.DUTCH: "Falling price",
+	rules.SEALED: "Sealed bids",
+	rules.UNIFORM: "Sealed bids",
+	rules.BEST_OFFER: "Make an offer",
+}
+
+
+def format_label(auction_type: str) -> str:
+	return _(FORMAT_LABELS[auction_type])
+
+
 def lot_image(auction: Any) -> str | None:
 	return auction.image or frappe.db.get_value("Item", auction.item, "image") or None
 

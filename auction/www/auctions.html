@@ -12,8 +12,9 @@
 			<img class="card-img-top" src="{{ auction.image | e }}" alt="{{ auction.title | e }}">
 			{% endif %}
 			<div class="card-body">
-				<h2 class="h5 card-title">{{ auction.title | e }}</h2>
-				<p class="card-text text-muted mb-1">{{ _(auction.auction_type) }}</p>
+				{#- mt-0: the site theme gives headings a large top margin, which left a gap under the photo. -#}
+				<h2 class="h5 card-title mt-0">{{ auction.title | e }}</h2>
+				<p class="card-text text-muted mb-1">{{ auction.format_label | e }}</p>
 				<p class="card-text h4 mb-1 auction-card-price">{{ auction.headline.price | e }}</p>
 				<p class="card-text text-muted mb-1 auction-card-note">{{ auction.headline.note | e }}</p>
 				<p class="card-text fw-bold font-weight-bold mb-1 auction-card-time">{{ auction.headline.time | e }}</p>
