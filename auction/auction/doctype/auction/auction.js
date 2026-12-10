@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Auction form opens on its live figures: price, bids, reserve, time left, and the start and end in the
-// site's time zone (named, since the desk's own date fields show the user's zone). The countdown runs from the
-// server's seconds, so neither the browser's clock nor the user's zone can shift it.
+// The Auction form opens on its live figures: price, bids, reserve, time left, and the start and end. Staff
+// screens show site time unlabelled and without seconds, in the user's date and time formats (FDM, 2026-12-10).
+// The countdown runs from the server's seconds, so neither the browser's clock nor the user's zone can shift it.
 const AUCTION_REFRESH_MS = 30000;
 const AUCTION_TICK_MS = 1000;
+
+const auctionSiteTime = (value) => {
+	const date = frappe.datetime.get_user_date_fmt().toUpperCase();
+	const time = frappe.datetime.get_user_time_fmt().replace(/:ss/, "");
+	return moment(value).format(`${date} ${time}`);
+};
 
 const auctionDuration = (seconds) => {
 	const d = Math.floor(seconds / 86400);
@@ -43,8 +49,8 @@ const auctionLive = (frm, state, loadedAt) => {
 		${tile(__("Time left"), time)}
 	</div>
 	<div class="text-muted small">
-		${__("Starts")} ${frappe.utils.escape_html(state.starts_at_text)} ·
-		${__("Ends")} ${frappe.utils.escape_html(state.ends_at_text)}
+		${__("Starts")} ${frappe.utils.escape_html(auctionSiteTime(state.starts_at))} ·
+		${__("Ends")} ${frappe.utils.escape_html(auctionSiteTime(state.ends_at))}
 	</div>`;
 };
 

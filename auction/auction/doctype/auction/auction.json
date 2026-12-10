@@ -483,7 +483,7 @@
    "link_fieldname": "auction"
   }
  ],
- "modified": "2026-12-10 18:30:00.000000",
+ "modified": "2026-12-10 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Auction",
  "name": "Auction",
@@ -509,6 +509,7 @@
    "role": "Sales User"
   }
  ],
+ "show_title_field_in_link": 1,
  "sort_field": "starts_at",
  "sort_order": "DESC",
  "states": [],

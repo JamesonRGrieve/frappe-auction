@@ -19,14 +19,32 @@
 				<p class="card-text text-muted mb-1 auction-card-note">{{ auction.headline.note | e }}</p>
 				<p class="card-text fw-bold font-weight-bold mb-1 auction-card-time">{{ auction.headline.time | e }}</p>
 				<p class="card-text small text-muted mb-0">
-					{% if auction.state.status == "Scheduled" %}{{ _("Starts") }} {{ auction.state.starts_at_text | e }}
-					{% else %}{{ _("Ends") }} {{ auction.state.ends_at_text | e }}{% endif %}
+					{% if auction.state.status == "Scheduled" %}{{ _("Starts") }}
+					<time class="auction-local" datetime="{{ auction.state.starts_at_iso | e }}">{{ auction.state.starts_at_text | e }}</time>
+					{% else %}{{ _("Ends") }}
+					<time class="auction-local" datetime="{{ auction.state.ends_at_iso | e }}">{{ auction.state.ends_at_text | e }}</time>{% endif %}
 				</p>
 			</div>
 		</a>
 	</div>
 	{% endfor %}
 </div>
+<script>
+	// Each lot's time in the buyer's own zone, named; the site's labelled time stays if the browser can't.
+	for (const node of document.querySelectorAll("time.auction-local")) {
+		const moment = new Date(node.dateTime);
+		if (Number.isNaN(moment.getTime())) continue;
+		node.title = node.textContent;
+		node.textContent = moment.toLocaleString(undefined, {
+			year: "numeric",
+			month: "short",
+			day: "numeric",
+			hour: "numeric",
+			minute: "2-digit",
+			timeZoneName: "short",
+		});
+	}
+</script>
 {% else %}
 <p class="text-muted">{{ _("No auctions are running right now.") }}</p>
 {% endif %}

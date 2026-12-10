@@ -25,6 +25,12 @@ def site_time(value: datetime | str, zone: str | None = None) -> str:
 	return f"{format_datetime(moment)} {name}"
 
 
+def instant(value: datetime | str) -> str:
+	"""A stored datetime as an ISO 8601 instant with the site's offset, for a buyer's browser to show in the
+	buyer's own zone; `site_time` is the text it falls back to."""
+	return get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat()
+
+
 # What a buyer reads for each format: the doctype's names ("English", "Uniform Price") are staff terms.
 FORMAT_LABELS = {
 	rules.ENGLISH: "Live bidding",

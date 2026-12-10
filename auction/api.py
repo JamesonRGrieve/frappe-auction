@@ -11,6 +11,7 @@ from typing import Any
 
 import frappe
 from frappe import _
+from frappe.utils import get_datetime
 
 from auction import display, engine, holds, stores
 from auction.gateways.base import HoldRefused
@@ -43,11 +44,16 @@ def get_state(auction: str) -> dict[str, Any]:
 @frappe.whitelist(methods=["GET"])
 def desk_state(auction: str) -> dict[str, Any]:
 	"""The live figures for the Auction form's head: what a visitor sees (so sealed bids stay hidden until the
-	close), with the headline text and times in the site's zone, for anyone who may read the auction."""
+	close), with the headline text, for anyone who may read the auction. Staff screens show site time unlabelled
+	(FDM, 2026-12-10), so the start and end also come as the stored values for the form to format."""
 	doc = frappe.get_doc("Auction", auction)
 	doc.check_permission("read")
 	state = engine.public_state(doc, "Guest")
-	return state | {"headline": display.headline(state)}
+	return state | {
+		"headline": display.headline(state),
+		"starts_at": str(get_datetime(doc.starts_at)),
+		"ends_at": str(get_datetime(doc.ends_at)),
+	}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -160,7 +160,7 @@ class TestHistory(AuctionTestCase):
 			}
 		).insert(ignore_permissions=True)
 		auction = self.reload(auction)
-		self.assertEqual(auction.bid_count, 0)
+		self.assertEqual(auction.bid_count, 1)  # the desk list's Bids, set by Auction Bid's after_insert recount
 		state = engine.public_state(auction, "Guest", self.now)
 		# One bidder alone leads at the opening price; the 1350 is a maximum and never shows.
 		self.assertEqual((state["bid_count"], state["current_price"]), (1, 1200))
@@ -190,7 +190,9 @@ class TestDeskState(AuctionTestCase):
 		live = api.desk_state(auction.name)
 		self.assertEqual((live["bid_count"], live["reserve_met"]), (1, False))
 		self.assertIn("reserve not met", live["headline"]["note"])
-		self.assertTrue(live["ends_at_text"])
+		# Staff screens format the stored site time themselves, unlabelled (FDM, 2026-12-10).
+		self.assertEqual(live["ends_at"], str(self.reload(auction).ends_at))
+		self.assertEqual(live["starts_at"], str(self.reload(auction).starts_at))
 		frappe.set_user(user("bob"))
 		with self.assertRaises(frappe.PermissionError):
 			api.desk_state(auction.name)
@@ -207,6 +209,35 @@ class TestDeskState(AuctionTestCase):
 		self.assertIn("Live bidding", body)
 		self.assertIn('card-title mt-0">Card lot', body)
 		self.assertNotIn(">English<", body)
+		ends = display.instant(self.reload(auction).ends_at)
+		self.assertIn(f'datetime="{ends}"', body)
+		self.assertIn("time.auction-local", body)
+
+
+class TestBuyerTimes(AuctionTestCase):
+	def test_an_instant_carries_the_sites_offset_for_the_buyers_browser(self) -> None:
+		moment = datetime(2026, 12, 13, 18, 52, 7)
+		parsed = datetime.fromisoformat(display.instant(moment))
+		self.assertEqual(parsed.replace(tzinfo=None), moment)
+		self.assertEqual(parsed.utcoffset(), moment.replace(tzinfo=ZoneInfo(get_system_timezone())).utcoffset())
+
+	def test_the_lot_page_marks_its_times_for_the_buyers_zone(self) -> None:
+		auction = self.make(rules.ENGLISH, title="Local lot")
+		self.bid(auction, "ann", "20")
+		state = engine.public_state(self.reload(auction), "Guest", self.now)
+		placed = frappe.db.get_value("Auction Bid", {"auction": auction.name}, "placed_at")
+		self.assertEqual(state["history"][0]["at_iso"], display.instant(placed))
+		frappe.db.commit()
+		body = render_page(f"/{auction.route}")[1]
+		self.assertIn(f'datetime="{state["ends_at_iso"]}"', body)
+		self.assertIn(f'datetime="{state["starts_at_iso"]}"', body)
+		self.assertIn(state["ends_at_text"], body)  # the fallback until the script runs
+
+
+class TestTitleLinks(AuctionTestCase):
+	def test_links_to_an_auction_read_its_title(self) -> None:
+		meta = frappe.get_meta("Auction")
+		self.assertEqual((meta.title_field, meta.show_title_field_in_link), ("title", 1))
 
 
 class TestFormatLabel(AuctionTestCase):

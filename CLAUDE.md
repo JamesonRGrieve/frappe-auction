@@ -20,14 +20,19 @@ Deployed on erp.zephyrex.ca (Partout Paradise); the pinned commit is NetBox app 
 - `public_state()` is the only thing the web page sees. Never add another bidder's identity or maximum, or a
   sealed amount before the close. Its `history` numbers bidders ("Bidder 2") and shows English prices as they
   were shown, never a maximum. The desk's live head (`api.desk_state`) is the same state seen as a guest. Its
-  `bid_count` is counted from the rows the history is drawn from; the stored `Auction.bid_count` (the desk
-  list's) moves only through the engine, so a row inserted any other way (a seed) shows on pages but not there.
-  Buyers read `display.format_label` ("Live bidding"), never the doctype's format name.
+  `bid_count` is counted from the rows the history is drawn from, and Auction Bid's `after_insert` runs
+  `engine.recount`, so the stored `Auction.bid_count` (the desk list's) follows the same rule, even for a row a
+  seed inserts. Buyers read `display.format_label` ("Live bidding"), never the doctype's format name.
 - `display.py` renders what pages and the desk show: headline text (so pages read right before any script
-  runs), the item's picture and description when the auction has none, and `site_time`. Datetimes are stored in
-  the site's zone: show them in it with the zone named, never unlabelled. The desk's own Datetime fields show
-  the user's zone, so desk JS counts down from the server's seconds, and a "now" compared with stored values is
-  `frappe.datetime.system_datetime()`, never `now_datetime()` (the user's zone).
+  runs), the item's picture and description when the auction has none, `site_time` and `instant`. Datetimes are
+  stored in the site's zone. Times (FDM, 2026-12-10):
+  - Staff screens show site time unlabelled, without seconds, in the user's formats (`auction.js` formats
+    `desk_state`'s raw `starts_at`/`ends_at`).
+  - Buyer pages render `<time datetime=…>` from `instant` (ISO with the site's offset), with the labelled
+    `site_time` as its text. Their script swaps in the buyer's own local time, named; the labelled site time
+    stays when it can't.
+  - The desk's own Datetime fields show the user's zone, so desk JS counts down from the server's seconds, and a
+    "now" compared with stored values is `frappe.datetime.system_datetime()`, never `now_datetime()`.
 - Every bid, purchase or offer is an `Auction Bid` row made by `_make_row` (checked) and `_submit_row`. After
   Close: `_apply` gives it effect at once. Authorize at Bid: it waits uncounted (`hold_status` Awaiting
   Authorization) until `hold_authorized`, which runs `_check` again **before** counting the row, then `_apply`.

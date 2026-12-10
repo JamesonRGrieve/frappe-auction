@@ -133,6 +133,14 @@ def _bids(name: str) -> list[Bid]:
 	return [_as_bid(row) for row in _bid_rows(name)]
 
 
+def recount(auction_name: str) -> None:
+	"""Sets the stored `bid_count` (the desk list's Bids) from the rows that count, as `public_state` counts them.
+	Auction Bid runs it after every insert, so a row made outside the engine (a seed) is counted too."""
+	auction_type = frappe.db.get_value("Auction", auction_name, "auction_type")
+	count = len(_bid_rows(auction_name, ROW_TYPE.get(auction_type, BID)))
+	frappe.db.set_value("Auction", auction_name, "bid_count", count, update_modified=False)
+
+
 def _update(auction: Auction, **values: Any) -> None:
 	frappe.db.set_value("Auction", auction.name, values)
 	auction.update(values)
@@ -776,6 +784,8 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 		"seconds_to_end": max(0, int((ends - now).total_seconds())),
 		"starts_at_text": display.site_time(starts),
 		"ends_at_text": display.site_time(ends),
+		"starts_at_iso": display.instant(starts),
+		"ends_at_iso": display.instant(ends),
 		"signed_in": signed_in,
 		"payment_timing": auction.payment_timing or AFTER_CLOSE,
 	}
@@ -857,6 +867,7 @@ def bid_history(auction: Auction, rows: list[Any], user: str | None) -> list[dic
 	def entry(bidder: str, placed: Any, price: Any, qty: Any = None) -> dict[str, Any]:
 		return {
 			"at": display.site_time(placed),
+			"at_iso": display.instant(placed),
 			"bidder": _("Bidder {0}").format(labels[bidder]),
 			"yours": bidder == user,
 			"price": flt(price),

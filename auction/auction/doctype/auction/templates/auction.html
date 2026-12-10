@@ -30,8 +30,11 @@
 				<div class="auction-price display-6 mb-1">{{ headline.price | e }}</div>
 				<div class="auction-note text-muted mb-1">{{ headline.note | e }}</div>
 				<div class="auction-times small text-muted mb-3">
-					{{ _("Starts") }} {{ state.starts_at_text | e }} · {{ _("Ends") }}
-					<span class="auction-ends">{{ state.ends_at_text | e }}</span>
+					{#- Site time with its zone until the script shows the buyer's own local time. -#}
+					{{ _("Starts") }}
+					<time class="auction-starts" datetime="{{ state.starts_at_iso | e }}">{{ state.starts_at_text | e }}</time>
+					· {{ _("Ends") }}
+					<time class="auction-ends" datetime="{{ state.ends_at_iso | e }}">{{ state.ends_at_text | e }}</time>
 				</div>
 				<form class="auction-form" hidden>
 					<label class="form-label auction-input-label" for="auction-input"></label>
@@ -97,6 +100,20 @@
 
 	const elapsed = () => Math.floor((Date.now() - loadedAt) / 1000);
 
+	// A stored time in the buyer's own zone, named; the site's labelled time if the browser can't.
+	const localTime = (iso, fallback) => {
+		const moment = new Date(iso);
+		if (Number.isNaN(moment.getTime())) return fallback;
+		return moment.toLocaleString(undefined, {
+			year: "numeric",
+			month: "short",
+			day: "numeric",
+			hour: "numeric",
+			minute: "2-digit",
+			timeZoneName: "short",
+		});
+	};
+
 	const duration = (seconds) => {
 		const d = Math.floor(seconds / 86400);
 		const h = Math.floor((seconds % 86400) / 3600);
@@ -148,7 +165,14 @@
 		}
 		el("price").textContent = price;
 		el("note").textContent = note;
-		el("ends").textContent = state.ends_at_text;
+		for (const [name, iso, text] of [
+			["starts", state.starts_at_iso, state.starts_at_text],
+			["ends", state.ends_at_iso, state.ends_at_text],
+		]) {
+			el(name).dateTime = iso;
+			el(name).title = text;
+			el(name).textContent = localTime(iso, text);
+		}
 
 		const table = el("history");
 		if (table) {
@@ -157,7 +181,7 @@
 				...state.history.map((row) => {
 					const tr = document.createElement("tr");
 					const who = `${row.bidder}${row.yours ? ` (${t("you")})` : ""}${row.qty ? ` × ${row.qty}` : ""}`;
-					for (const [text, end] of [[who, false], [row.price_text, true], [row.at, false]]) {
+					for (const [text, end] of [[who, false], [row.price_text, true], [localTime(row.at_iso, row.at), false]]) {
 						const td = document.createElement("td");
 						td.textContent = text;
 						if (end) td.className = "text-end text-right";
