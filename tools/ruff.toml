@@ -1,0 +1,4 @@
+# tools/ holds the ratchet reference's files (frappe-new-home-warranty), copied verbatim and formatted at its
+# 110 columns; the app itself keeps pyproject.toml's 120. Everything else comes from the app's settings.
+extend = "../pyproject.toml"
+line-length = 110
