@@ -14,20 +14,17 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 # frappe.model.no_value_fields and table_fields; the DF names in frappe.types; the exporter's non-nullable types.
-NO_VALUE = {
-	"Section Break", "Column Break", "Tab Break", "Attachment Gallery", "HTML", "Table", "Table MultiSelect",
-	"Button", "Image", "Fold", "Heading", "Vue Component",
-}  # fmt: skip
-TABLES = {"Table", "Table MultiSelect"}
-DF_NAMES = {
-	"Data", "Text", "Autocomplete", "Attach", "AttachImage", "Barcode", "Check", "Code", "Color", "Currency", "Date",
-	"Datetime", "Duration", "DynamicLink", "Float", "Geolocation", "HTMLEditor", "Icon", "Int", "JSON", "Link",
-	"LongInt", "LongText", "MarkdownEditor", "Password", "Percent", "Phone", "ReadOnly", "Rating", "Select",
-	"Signature", "SmallText", "TextEditor", "Time", "Table", "TableMultiSelect",
-}  # fmt: skip
-NON_NULLABLE = {
-	"Check", "Currency", "Float", "Int", "Long Int", "Percent", "Rating", "Select", "Table", "Table MultiSelect",
-}  # fmt: skip
+NO_VALUE = frozenset(
+	"Section Break|Column Break|Tab Break|Attachment Gallery|HTML|Table|Table MultiSelect|Button|Image|Fold|Heading"
+	"|Vue Component".split("|")
+)
+TABLES = frozenset({"Table", "Table MultiSelect"})
+DF_NAMES = frozenset(
+	"Data Text Autocomplete Attach AttachImage Barcode Check Code Color Currency Date Datetime Duration DynamicLink"
+	" Float Geolocation HTMLEditor Icon Int JSON Link LongInt LongText MarkdownEditor Password Percent Phone ReadOnly"
+	" Rating Select Signature SmallText TextEditor Time Table TableMultiSelect".split()
+)
+NON_NULLABLE = frozenset("Check|Currency|Float|Int|Long Int|Percent|Rating|Select|Table|Table MultiSelect".split("|"))
 
 type Block = dict[str, str]
 """fieldname → its annotation, as `ast.unparse` writes it."""
