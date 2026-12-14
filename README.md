@@ -121,10 +121,13 @@ podman pulls the images itself.
 
 ## Not done yet
 
-- Holds by gateway: Stripe, Braintree, PayPal and Razorpay through this app's adapters (`auction/gateways/`);
-  Square and Helcim through their own apps (frappe-payment-square, frappe-payment-helcim). M-Pesa and GoCardless
-  can't hold. Paymob needs a separate Auth/Capture integration and Paytm its enterprise pre-auth before an adapter.
-  None has run against a live gateway account yet; each gateway's go-live gate lists the hold round trips.
+- Holds by gateway: Stripe, Braintree, PayPal, Razorpay and Paymob through this app's adapters
+  (`auction/gateways/`); Square and Helcim through their own apps (frappe-payment-square, frappe-payment-helcim).
+  M-Pesa and GoCardless can't hold. Paymob holds on the Auth/Capture integration named in Auction Settings (Paymob
+  enables it per integration), whose transaction response callback must be this site's `/auction-hold` page.
+  Paytm has no adapter: its pre-auth is enterprise-only, and its public docs give neither the production hosts nor
+  how a buyer enters a card for a pre-auth without the card reaching this server. None has run against a live
+  gateway account yet; each gateway's go-live gate lists the hold round trips.
 - The runner-up fallback covers English and Sealed auctions only (not Uniform Price, Dutch or Best Offer).
 
 ## License

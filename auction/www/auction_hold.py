@@ -13,10 +13,12 @@ no_cache = 1
 
 
 def get_context(context: frappe._dict) -> None:
+	# A gateway whose return address is fixed (Paymob's response callback) names the bid as its merchant order.
+	bid = frappe.form_dict.bid or frappe.form_dict.merchant_order_id
 	if frappe.session.user == "Guest":
-		frappe.local.flags.redirect_location = f"/login?redirect-to=/auction-hold?bid={frappe.form_dict.bid}"
+		frappe.local.flags.redirect_location = f"/login?redirect-to=/auction-hold?bid={bid}"
 		raise frappe.Redirect
-	row = frappe.get_doc("Auction Bid", frappe.form_dict.bid)
+	row = frappe.get_doc("Auction Bid", bid)
 	if row.bidder != frappe.session.user:
 		raise frappe.PermissionError
 	auction = frappe.get_doc("Auction", row.auction)

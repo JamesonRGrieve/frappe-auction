@@ -85,3 +85,28 @@ class TestPages(AuctionTestCase):
 		self.assertIn("pk_page", body)
 		self.assertIn("pi_page_secret", body)
 		self.assertEqual(frappe.db.get_value("Auction Bid", row, "hold_reference"), "pi_page")
+
+	def test_paymob_returns_to_the_hold_page_naming_the_bid_as_its_merchant_order(self) -> None:
+		from auction.gateways import paymob
+		from auction.tests.gateway_replay import Controller, Replay, exchange
+
+		gateway = ensure_gateway_account()
+		replay = Replay(
+			exchange("POST", f"{paymob.API}/auth/tokens", {"token": "tok"}),
+			exchange("POST", f"{paymob.API}/ecommerce/orders", {"id": 901}),
+			exchange("POST", f"{paymob.API}/acceptance/payment_keys", {"token": "pay-key"}),
+		)
+		holder = paymob.PaymobHolds(Controller("Paymob Settings", {"api_key": "k"}, iframe="321"), transport=replay)
+		self.assertEqual(paymob.hold_integration(), 0)
+		frappe.db.set_single_value("Auction Settings", "paymob_hold_integration", 7)
+		# The page commits, so the setting is put back and committed after the test.
+		self.addCleanup(frappe.db.commit)
+		self.addCleanup(frappe.db.set_single_value, "Auction Settings", "paymob_hold_integration", 0)
+		with patch("auction.holds.provider_for", return_value=holder):
+			auction = self.make(rules.ENGLISH, payment_timing=engine.AUTHORIZE_AT_BID, payment_gateway_account=gateway)
+			self.bid(auction, "ann", "50")
+			row = frappe.get_all("Auction Bid", filters={"auction": auction.name}, pluck="name")[0]
+			frappe.db.commit()
+			body = self.render(f"/auction-hold?merchant_order_id={row}&id=777", user("ann"))
+		self.assertIn('window.auctionConfirmHold({ id: "777" })', body)
+		self.assertEqual(frappe.db.get_value("Auction Bid", row, "hold_reference"), "901")

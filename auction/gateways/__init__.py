@@ -13,6 +13,7 @@ ADAPTERS: dict[str, str] = {
 	"Braintree Settings": "auction.gateways.braintree.BraintreeHolds",
 	"PayPal Settings": "auction.gateways.paypal.PayPalHolds",
 	"Razorpay Settings": "auction.gateways.razorpay.RazorpayHolds",
+	"Paymob Settings": "auction.gateways.paymob.PaymobHolds",
 }
 
 # Gateways whose API can't hold a payment; auctions through them settle After Close.

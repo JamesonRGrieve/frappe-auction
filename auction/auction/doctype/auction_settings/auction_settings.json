@@ -3,10 +3,12 @@
  "creation": "2026-12-09 08:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "description": "The Email Templates for the emails auctions send. Leave one empty to use the template the app ships.",
+ "description": "The Email Templates for the emails auctions send (leave one empty to use the template the app ships), and gateway settings card holds need beyond the gateway's own.",
  "field_order": [
   "payment_request_template",
-  "offer_declined_template"
+  "offer_declined_template",
+  "section_holds",
+  "paymob_hold_integration"
  ],
  "fields": [
   {
@@ -22,11 +24,23 @@
    "label": "Offer Declined Email",
    "options": "Email Template",
    "description": "Sent when a pending Best Offer is declined by staff or because the lot sold. Context: doc (the Auction Bid), auction, auction_url. Empty: Auction Offer Declined."
+  },
+  {
+   "fieldname": "section_holds",
+   "fieldtype": "Section Break",
+   "label": "Card Holds"
+  },
+  {
+   "fieldname": "paymob_hold_integration",
+   "fieldtype": "Int",
+   "label": "Paymob Auth/Capture Integration ID",
+   "non_negative": 1,
+   "description": "The Paymob integration set up for Auth/Capture (Paymob enables it per integration). Paymob Settings' own integration captures at once, so Authorize at Bid through Paymob uses this one. Zero: Paymob can't hold."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 08:00:00.000000",
+ "modified": "2026-12-14 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Auction",
  "name": "Auction Settings",

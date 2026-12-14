@@ -9,9 +9,10 @@ import hashlib
 import hmac
 import unittest
 from decimal import Decimal
+from unittest.mock import patch
 from urllib.parse import urlencode
 
-from auction.gateways import braintree, paypal, razorpay
+from auction.gateways import braintree, paymob, paypal, razorpay
 from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text, minor_units
 from auction.gateways.stripe import API as STRIPE
 from auction.gateways.stripe import StripeHolds
@@ -441,6 +442,120 @@ class RefusalsTest(unittest.TestCase):
 			adapter.confirm(hold(None, currency="INR"), {"razorpay_payment_id": "pay_B2"})
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold("order_A1", currency="INR"), {})
+
+
+PAYMOB_TOKEN = {"Authorization": "tok-1"}
+PAYMOB_TRANSACTION = {
+	"id": 777,
+	"success": True,
+	"is_auth": True,
+	"is_capture": False,
+	"is_voided": False,
+	"order": {"id": 901},
+	"amount_cents": 5000,
+}
+
+
+def paymob_token() -> dict[str, object]:
+	return exchange("POST", f"{paymob.API}/auth/tokens", {"token": "tok-1"}, json={"api_key": "pm_key"})
+
+
+def paymob_key(order_id: int) -> dict[str, object]:
+	billing = {**dict.fromkeys(paymob.BILLING_FIELDS, "NA"), "email": "ann@example.com"}
+	body = {
+		"auth_token": "tok-1",
+		"amount_cents": "5000",
+		"expiration": 3600,
+		"order_id": order_id,
+		"currency": "EGP",
+		"integration_id": 7,
+		"billing_data": billing,
+	}
+	return exchange("POST", f"{paymob.API}/acceptance/payment_keys", {"token": "pay-key"}, json=body)
+
+
+class PaymobTest(unittest.TestCase):
+	def adapter(self, *exchanges: dict[str, object]) -> tuple[paymob.PaymobHolds, Replay]:
+		replay = Replay(*exchanges)
+		controller = Controller("Paymob Settings", {"api_key": "pm_key"}, iframe="321")
+		return paymob.PaymobHolds(controller, transport=replay), replay
+
+	def setUp(self) -> None:
+		patcher = patch("auction.gateways.paymob.hold_integration", return_value=7)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def test_the_page_registers_one_order_and_a_payment_key_on_the_auth_integration(self) -> None:
+		order = {
+			"auth_token": "tok-1",
+			"delivery_needed": "false",
+			"amount_cents": "5000",
+			"currency": "EGP",
+			"merchant_order_id": "bid-1",
+			"items": [],
+		}
+		adapter, replay = self.adapter(
+			paymob_token(),
+			exchange("POST", f"{paymob.API}/ecommerce/orders", {"id": 901}, headers=PAYMOB_TOKEN, json=order),
+			paymob_key(901),
+		)
+		page, reference = adapter.page_context(hold(currency="EGP"))
+		self.assertEqual(reference, "901")
+		self.assertEqual(page["iframe_url"], f"{paymob.API}/acceptance/iframes/321?payment_token=pay-key")
+		replay.assert_done()
+		adapter, replay = self.adapter(paymob_token(), paymob_key(901))
+		self.assertEqual(adapter.page_context(hold("901", currency="EGP"))[1], "901")
+		replay.assert_done()
+
+	def test_without_an_auth_integration_paymob_cant_hold(self) -> None:
+		with patch("auction.gateways.paymob.hold_integration", return_value=0), self.assertRaises(HoldRefused):
+			self.adapter()[0].page_context(hold(currency="EGP"))
+
+	def test_confirm_accepts_only_this_orders_authorized_amount(self) -> None:
+		url = f"{paymob.API}/acceptance/transactions/777"
+		adapter, replay = self.adapter(paymob_token(), exchange("GET", url, PAYMOB_TRANSACTION, headers=PAYMOB_TOKEN))
+		self.assertEqual(adapter.confirm(hold("901", currency="EGP"), {"id": "777"}), "777")
+		replay.assert_done()
+		refusals = (
+			{"is_capture": True},
+			{"is_voided": True},
+			{"success": False},
+			{"order": {"id": 902}},
+			{"amount_cents": 4000},
+		)
+		for change in refusals:
+			adapter, _ = self.adapter(
+				paymob_token(), exchange("GET", url, PAYMOB_TRANSACTION | change, headers=PAYMOB_TOKEN)
+			)
+			with self.subTest(change=change), self.assertRaises(HoldRefused):
+				adapter.confirm(hold("901", currency="EGP"), {"id": "777"})
+		for reference, payload in ((None, {"id": "777"}), ("901", {}), ("901", {"id": "x"})):
+			with self.subTest(payload=payload), self.assertRaises(HoldRefused):
+				self.adapter()[0].confirm(hold(reference, currency="EGP"), payload)
+
+	def test_capture_takes_the_price_and_release_voids(self) -> None:
+		adapter, replay = self.adapter(
+			paymob_token(),
+			exchange(
+				"POST",
+				f"{paymob.API}/acceptance/capture",
+				{"id": 778, "success": True},
+				headers=PAYMOB_TOKEN,
+				json={"auth_token": "tok-1", "transaction_id": 777, "amount_cents": 4100},
+			),
+			paymob_token(),
+			exchange(
+				"POST",
+				f"{paymob.API}/acceptance/void_refund/void?token=tok-1",
+				{"id": 777, "is_voided": True},
+				headers=PAYMOB_TOKEN,
+				json={"transaction_id": 777},
+			),
+		)
+		self.assertEqual(adapter.capture_hold("777", 41.0, "EGP"), "778")
+		adapter.release_hold("777")
+		replay.assert_done()
+
 
 
 if __name__ == "__main__":
