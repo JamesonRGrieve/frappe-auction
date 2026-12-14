@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The whitelisted methods as a signed-in buyer and as the seller, each with its refusal; the hold page's guest,
-stranger and already-answered paths; the hold provider lookup through the payments app; and every refusal the
-Auction controller gives on its terms."""
+stranger and already-answered paths; the hold provider lookup through the payments app; and settlement's refusal
+of an unknown document type. The Auction controller's own refusals are in its test_auction.py."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from auction import api, engine, holds, rules
 from auction.gateways import adapter_for
 from auction.gateways.stripe import StripeHolds
 from auction.tests.gateway_replay import Controller
-from auction.tests.test_engine import HOUR, AuctionTestCase, FakeGateway, ensure_gateway_account, user
+from auction.tests.test_engine import AuctionTestCase, FakeGateway, ensure_gateway_account, user
 from auction.tests.test_pages import render_page
 
 FORBIDDEN = 403
@@ -187,58 +187,7 @@ class TestHoldProvider(AuctionTestCase):
 		self.assertIsNone(adapter_for(Controller("Mpesa Settings", {})))
 
 
-class TestTerms(AuctionTestCase):
-	def test_each_bad_term_is_refused_with_its_reason(self) -> None:
-		cases: list[tuple[str, dict[str, Any], str]] = [
-			(rules.ENGLISH, {"ends_at": self.now - 2 * HOUR}, "Ends At must be after"),
-			(rules.ENGLISH, {"quantity": 0}, "Quantity must be more"),
-			(rules.ENGLISH, {"settle_as": "Delivery Note"}, "Settle As must be"),
-			(rules.ENGLISH, {"payment_timing": "Later"}, "Unknown payment timing"),
-			(rules.ENGLISH, {"start_price": 0}, "Start Price must be more"),
-			(rules.UNIFORM, {"quantity": 2.5}, "whole number of units"),
-			(rules.ENGLISH, {"bid_increment": 0}, "Bid Increment"),
-			(rules.SEALED, {"sealed_pricing": "Third Price"}, "sealed pricing"),
-			(rules.DUTCH, {"floor_price": 100}, "Floor Price"),
-			(rules.DUTCH, {"price_step": 0}, "Price Drop"),
-			(rules.DUTCH, {"step_interval_seconds": 0}, "Step Interval"),
-			(rules.BEST_OFFER, {"auto_accept_offer": 150}, "Auto-Accept"),
-			(rules.BEST_OFFER, {"auto_accept_offer": 80, "auto_decline_offer": 90}, "Auto-Decline"),
-		]
-		for auction_type, values, reason in cases:
-			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, reason):
-				self.make(auction_type, **values)
-
-	def test_an_unknown_auction_type_is_refused(self) -> None:
-		auction = self.make(rules.ENGLISH)
-		auction.auction_type = "Raffle"
-		with self.assertRaisesRegex(frappe.ValidationError, "Unknown auction type"):
-			auction.validate_terms()
-
-	def test_a_dutch_auction_drops_a_buy_now_price(self) -> None:
-		self.assertEqual(self.make(rules.DUTCH, buy_now_price=150).buy_now_price, 0)
-
-	def test_an_auction_with_bids_saves_when_its_terms_stay(self) -> None:
-		auction = self.make(rules.ENGLISH)
-		self.bid(auction, "ann", "20")
-		auction = self.reload(auction)
-		auction.description = "Same terms, new words"
-		auction.save(ignore_permissions=True)
-		self.assertEqual(self.reload(auction).description, "Same terms, new words")
-
-
-class TestControllers(AuctionTestCase):
-	def test_the_bid_table_gets_its_lookup_index(self) -> None:
-		from auction.auction.doctype.auction_bid.auction_bid import on_doctype_update
-
-		on_doctype_update()
-		indexes = frappe.db.sql("show index from `tabAuction Bid` where Column_name = 'placed_at'", as_dict=True)
-		self.assertTrue(indexes)
-
-	def test_the_settings_load_as_their_own_controller(self) -> None:
-		from auction.auction.doctype.auction_settings.auction_settings import AuctionSettings
-
-		self.assertIsInstance(frappe.get_single("Auction Settings"), AuctionSettings)
-
+class TestSettlement(AuctionTestCase):
 	def test_an_unknown_settle_as_is_a_bug(self) -> None:
 		from auction import settlement
 

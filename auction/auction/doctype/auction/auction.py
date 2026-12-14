@@ -37,6 +37,57 @@ ROUTE_PREFIX = "auctions"
 
 
 class Auction(WebsiteGenerator):
+	# begin: auto-generated types
+	# This code is auto-generated. Do not modify anything in this block.
+
+	from typing import TYPE_CHECKING
+
+	if TYPE_CHECKING:
+		from frappe.types import DF
+
+		auction_type: DF.Literal["English", "Dutch", "Sealed", "Uniform Price", "Best Offer"]
+		auto_accept_offer: DF.Currency
+		auto_decline_offer: DF.Currency
+		bid_count: DF.Int
+		bid_increment: DF.Currency
+		buy_now_price: DF.Currency
+		closed_at: DF.Datetime | None
+		company: DF.Link
+		currency: DF.Link | None
+		current_price: DF.Currency
+		description: DF.TextEditor | None
+		ends_at: DF.Datetime
+		extend_window_minutes: DF.Int
+		floor_price: DF.Currency
+		image: DF.AttachImage | None
+		item: DF.Link
+		item_name: DF.Data | None
+		pay_within_hours: DF.Int
+		payment_due_at: DF.Datetime | None
+		payment_gateway_account: DF.Link | None
+		payment_timing: DF.Literal["After Close", "Authorize at Bid"]
+		price_step: DF.Currency
+		published: DF.Check
+		quantity: DF.Float
+		reserve_price: DF.Currency
+		route: DF.Data | None
+		sales_invoice: DF.Link | None
+		sales_order: DF.Link | None
+		sealed_pricing: DF.Literal["First Price", "Second Price"]
+		settle_as: DF.Literal["Sales Order", "Sales Invoice"]
+		settlement_error: DF.SmallText | None
+		start_price: DF.Currency
+		starts_at: DF.Datetime
+		status: DF.Literal["Scheduled", "Open", "Sold", "Unsold"]
+		step_interval_seconds: DF.Int
+		taxes_and_charges: DF.Link | None
+		title: DF.Data
+		units_sold: DF.Float
+		warehouse: DF.Link | None
+		winning_bidder: DF.Link | None
+		winning_customer: DF.Link | None
+	# end: auto-generated types
+
 	website = frappe._dict(condition_field="published", page_title_field="title")
 
 	def validate(self) -> None:

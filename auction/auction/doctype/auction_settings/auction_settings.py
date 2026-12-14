@@ -6,3 +6,15 @@ from frappe.model.document import Document
 
 class AuctionSettings(Document):
 	"""The Email Templates the auction's own emails use (``auction.notify``)."""
+
+	# begin: auto-generated types
+	# This code is auto-generated. Do not modify anything in this block.
+
+	from typing import TYPE_CHECKING
+
+	if TYPE_CHECKING:
+		from frappe.types import DF
+
+		offer_declined_template: DF.Link | None
+		payment_request_template: DF.Link | None
+	# end: auto-generated types

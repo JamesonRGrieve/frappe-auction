@@ -11,6 +11,9 @@ app_version = _version
 
 required_apps = ["frappe", "erpnext"]
 
+# Doctype controllers carry their fields' types (the TYPE_CHECKING blocks), kept current when a doctype is saved.
+export_python_type_annotations = True
+
 # Auction.webshop_store, once the webshop's stores exist (auction.stores).
 after_install = "auction.stores.ensure_field"
 after_migrate = "auction.stores.ensure_field"
