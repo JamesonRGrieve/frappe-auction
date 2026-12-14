@@ -10,9 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 import frappe
-from frappe.utils import flt, nowdate
-
 from auction import notify
+from frappe.utils import flt, nowdate
 
 SALES_ORDER = "Sales Order"
 SALES_INVOICE = "Sales Invoice"

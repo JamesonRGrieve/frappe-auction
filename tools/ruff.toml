@@ -1,4 +1,4 @@
-# tools/ holds the ratchet reference's files (frappe-new-home-warranty), copied verbatim and formatted at its
-# 110 columns; the app itself keeps pyproject.toml's 120. Everything else comes from the app's settings.
+# The gate tools (ratchet.py and its tests) are copied verbatim into every app, so they are linted and formatted at
+# one width whatever the app's own line-length; everything else comes from the app's pyproject.toml.
 extend = "../pyproject.toml"
 line-length = 110

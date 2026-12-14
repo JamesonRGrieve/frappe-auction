@@ -10,11 +10,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import get_system_timezone
-
 from auction import api, display, engine, rules
 from auction.tests.test_engine import HOUR, LOT, AuctionTestCase, user
 from auction.tests.test_pages import render_page
+from frappe.utils import get_system_timezone
 
 PICTURE = "/files/auction-lot.png"
 

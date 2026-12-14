@@ -9,7 +9,6 @@ from typing import Any
 from unittest.mock import patch
 
 import frappe
-
 from auction import api, engine, holds, rules
 from auction.gateways import adapter_for
 from auction.gateways.stripe import StripeHolds

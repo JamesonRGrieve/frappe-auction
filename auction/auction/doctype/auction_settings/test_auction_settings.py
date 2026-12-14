@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import frappe
-
 from auction.auction.doctype.auction_settings.auction_settings import AuctionSettings
 from auction.tests.test_engine import AuctionTestCase
 

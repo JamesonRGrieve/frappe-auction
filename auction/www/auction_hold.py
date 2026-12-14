@@ -6,9 +6,8 @@ through the auction gateway's card form (an ``auction.gateways`` adapter)."""
 from __future__ import annotations
 
 import frappe
-from frappe import _
-
 from auction import engine, holds, stores
+from frappe import _
 
 no_cache = 1
 

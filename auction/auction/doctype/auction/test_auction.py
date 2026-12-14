@@ -6,7 +6,6 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
-
 from auction import rules
 from auction.tests.test_engine import HOUR, AuctionTestCase
 

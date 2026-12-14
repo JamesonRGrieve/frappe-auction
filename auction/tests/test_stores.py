@@ -11,7 +11,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import frappe
-
 from auction import api, rules, stores
 from auction.tests.test_engine import COMPANY, AuctionTestCase
 from auction.tests.test_pages import render_page

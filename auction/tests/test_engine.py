@@ -12,11 +12,10 @@ from typing import Any
 from unittest.mock import patch
 
 import frappe
-from erpnext.tests.utils import ERPNextTestSuite
-from frappe.utils import now_datetime
-
 from auction import engine, rules
 from auction.rules import BidRejected
+from erpnext.tests.utils import ERPNextTestSuite
+from frappe.utils import now_datetime
 
 COMPANY = "_Test Company"
 LOT = "_Test Auction Lot"

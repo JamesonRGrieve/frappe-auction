@@ -8,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
-
 from auction.engine import CLOSED_STATUSES
 from auction.rules import BLIND_FORMATS
 

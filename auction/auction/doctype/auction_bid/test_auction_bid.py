@@ -5,7 +5,6 @@ the engine tests place (auction.tests.test_engine)."""
 from __future__ import annotations
 
 import frappe
-
 from auction.auction.doctype.auction_bid.auction_bid import on_doctype_update
 from auction.tests.test_engine import AuctionTestCase
 

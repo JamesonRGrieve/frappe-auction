@@ -11,10 +11,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import frappe
+from auction import rules
 from frappe import _
 from frappe.utils import fmt_money, format_datetime, get_datetime, get_system_timezone
-
-from auction import rules
 
 
 def site_time(value: datetime | str, zone: str | None = None) -> str:

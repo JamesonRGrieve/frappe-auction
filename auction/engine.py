@@ -20,11 +20,10 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 import frappe
-from frappe import _
-from frappe.utils import cint, flt, fmt_money, get_datetime, now_datetime
-
 from auction import display, holds, notify, rules, settlement
 from auction.rules import Bid, BidRejected
+from frappe import _
+from frappe.utils import cint, flt, fmt_money, get_datetime, now_datetime
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction

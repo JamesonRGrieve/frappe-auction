@@ -9,11 +9,10 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 import frappe
-from frappe.utils import set_request
-from frappe.website.serve import get_response
-
 from auction import engine, rules
 from auction.tests.test_engine import HOUR, AuctionTestCase, ensure_gateway_account, user
+from frappe.utils import set_request
+from frappe.website.serve import get_response
 
 OK = 200
 

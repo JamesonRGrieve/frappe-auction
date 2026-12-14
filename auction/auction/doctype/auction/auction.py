@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import frappe
+from auction import display, engine, holds, rules, settlement, stores
 from frappe import _
 from frappe.utils import get_datetime
 from frappe.website.website_generator import WebsiteGenerator
-
-from auction import display, engine, holds, rules, settlement, stores
 
 # Once anyone has bid, these are part of the deal the bidders took and can't change.
 TERMS_FIELDS = (

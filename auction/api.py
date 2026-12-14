@@ -10,12 +10,11 @@ from contextlib import contextmanager
 from typing import Any
 
 import frappe
-from frappe import _
-from frappe.utils import get_datetime
-
 from auction import display, engine, holds, stores
 from auction.gateways.base import HoldRefused
 from auction.rules import BidRejected
+from frappe import _
+from frappe.utils import get_datetime
 
 SELLER_ROLES = ("Sales Manager", "System Manager")
 
