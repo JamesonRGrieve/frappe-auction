@@ -616,10 +616,30 @@ class TestSettleAs(AuctionTestCase):
 		winner = frappe.get_all("Auction Bid", filters={"auction": auction.name, "is_winner": 1}, pluck="sales_invoice")
 		self.assertEqual(winner, [invoice.name])
 
+	def test_order_line_hooks_shape_the_winners_line(self) -> None:
+		original = frappe.get_hooks
+
+		def hooks(hook: str | None = None, *args: Any, **kwargs: Any) -> Any:
+			if hook == "auction_order_line":
+				return ["auction.tests.test_engine.describe_line"]
+			return original(hook, *args, **kwargs)
+
+		auction = self.make(rules.ENGLISH, settle_as="Sales Invoice")
+		self.bid(auction, "ann", "40")
+		with patch("frappe.get_hooks", side_effect=hooks):
+			engine.close(auction.name, self.now + 2 * HOUR)
+		invoice = frappe.get_doc("Sales Invoice", self.reload(auction).sales_invoice)
+		self.assertEqual(invoice.items[0].description, f"{auction.name} from the hook")
+
 	def test_dutch_purchases_return_their_invoice(self) -> None:
 		auction = self.make(rules.DUTCH, settle_as="Sales Invoice")
 		state = engine.accept_price(auction.name, "1", user("ann"), self.now)
 		self.assertEqual(frappe.db.get_value("Sales Invoice", state["sales_invoice"], "docstatus"), 1)
+
+
+def describe_line(auction: Any, line: dict[str, Any]) -> None:
+	"""An `auction_order_line` hook as another app registers it."""
+	line["description"] = f"{auction.name} from the hook"
 
 
 def payment_requests(reference: str) -> list[Any]:

@@ -33,6 +33,11 @@ Now) or has an offer accepted, the app:
 3. creates a **Payment Request** for whatever is still owed and emails it to the buyer, if the auction names a
    Payment Gateway Account. With no gateway, staff collect payment.
 
+Another app can put its own data on the order or invoice line through the `auction_order_line` hook: each
+registered function is called as `fn(auction, line)` with the line's values before the document is made. Consignment
+uses it to carry the consigned row a lot was listed from, so the sale pays its consignor. Auction imports none of
+them.
+
 ### When the winner doesn't pay
 
 An English or Sealed auction can set **Winner Pays Within (Hours)**. If the winner hasn't paid in full that long

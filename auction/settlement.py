@@ -43,6 +43,10 @@ def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Se
 		"price_list_rate": flt(rate),
 		"warehouse": auction.warehouse,
 	}
+	# Another app carries its own data onto the line (consignment: the listed row), `fn(auction, line)`; auction
+	# imports none of them.
+	for path in frappe.get_hooks("auction_order_line"):
+		frappe.get_attr(path)(auction, item)
 	doc: dict[str, Any] = {
 		"doctype": doctype,
 		"company": auction.company,
