@@ -36,6 +36,8 @@ stubPath = "tools/types/python"
 exclude = ["tools/types/python"]
 reportMissingTypeStubs = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
+# Frappe's public API has underscore names (frappe._dict, frappe._), so a private-usage report would flag real API.
+reportPrivateUsage = false
 
 [tool.ruff]
 # One ruff for the hook, CI and the runner gate: format output changes between releases.
