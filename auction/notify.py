@@ -4,7 +4,8 @@ send never undoes the sale or answer that sent it: it is an Error Log for staff 
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import frappe
 from frappe import _
@@ -17,20 +18,21 @@ OFFER_DECLINED = ("offer_declined_template", "Auction Offer Declined")
 
 def template_for(which: tuple[str, str]) -> str:
 	field, shipped = which
-	return frappe.db.get_single_value(SETTINGS, field) or shipped
+	return str(frappe.db.get_single_value(SETTINGS, field) or shipped)
 
 
 def send(
 	which: tuple[str, str], recipient: str, context: dict[str, Any], reference_doctype: str, reference_name: str
 ) -> None:
 	"""Renders the template with `context` and queues it to `recipient`, referenced to the document."""
+	render_template = cast("Callable[..., str]", frappe.render_template)
 	try:
-		template = frappe.get_doc("Email Template", template_for(which))
+		template: Any = frappe.get_doc("Email Template", template_for(which))
 		body = template.response_html if template.use_html else template.response
 		frappe.sendmail(
 			recipients=[recipient],
-			subject=frappe.render_template(template.subject, context),
-			message=frappe.render_template(body or "", context),
+			subject=render_template(template.subject, context),
+			message=render_template(body or "", context),
 			reference_doctype=reference_doctype,
 			reference_name=reference_name,
 		)
@@ -58,6 +60,6 @@ def offer_declined(auction: Any, bid_name: str) -> None:
 	"""Tells a bidder their pending offer was declined, by staff or because the lot sold."""
 	from frappe.utils import get_url
 
-	bid = frappe.get_doc("Auction Bid", bid_name)
+	bid: Any = frappe.get_doc("Auction Bid", bid_name)
 	context = {"doc": bid, "auction": auction, "auction_url": get_url(f"/{auction.route}")}
-	send(OFFER_DECLINED, bid.bidder, context, bid.doctype, bid.name)
+	send(OFFER_DECLINED, str(bid.bidder), context, str(bid.doctype), str(bid.name))

@@ -5,6 +5,8 @@ through the auction gateway's card form (an ``auction.gateways`` adapter)."""
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import frappe
 from auction import engine, holds, stores
 from frappe import _
@@ -12,16 +14,17 @@ from frappe import _
 no_cache = 1
 
 
-def get_context(context: frappe._dict) -> None:
+def get_context(context: Any) -> None:
 	# A gateway whose return address is fixed (Paymob's response callback) names the bid as its merchant order.
-	bid = frappe.form_dict.bid or frappe.form_dict.merchant_order_id
+	form_dict = cast("dict[str, Any]", frappe.form_dict)
+	bid = form_dict.get("bid") or form_dict.get("merchant_order_id")
 	if frappe.session.user == "Guest":
 		frappe.local.flags.redirect_location = f"/login?redirect-to=/auction-hold?bid={bid}"
 		raise frappe.Redirect
-	row = frappe.get_doc("Auction Bid", bid)
+	row: Any = frappe.get_doc("Auction Bid", str(bid))
 	if row.bidder != frappe.session.user:
 		raise frappe.PermissionError
-	auction = frappe.get_doc("Auction", row.auction)
+	auction: Any = frappe.get_doc("Auction", row.auction)
 	stores.require_visible(auction)
 	context.title = _("Authorize your card")
 	context.auction = auction
@@ -29,7 +32,7 @@ def get_context(context: frappe._dict) -> None:
 	context.waiting = row.hold_status == engine.AWAITING
 	if not context.waiting:
 		return
-	adapter = holds.require_provider(auction.payment_gateway_account)
+	adapter = holds.require_provider(cast("str | None", auction.payment_gateway_account))
 	hold = holds.hold_request(auction, row)
 	page, reference = adapter.page_context(hold)
 	if reference and reference != row.hold_reference:

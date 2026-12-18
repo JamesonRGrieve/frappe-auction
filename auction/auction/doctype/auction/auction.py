@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Any, cast
+
 import frappe
 from auction import display, engine, holds, rules, settlement, stores
 from frappe import _
@@ -98,7 +101,7 @@ class Auction(WebsiteGenerator):
 	def validate_terms(self) -> None:
 		if self.auction_type not in rules.FORMATS:
 			frappe.throw(_("Unknown auction type {0}.").format(self.auction_type))
-		if get_datetime(self.ends_at) <= get_datetime(self.starts_at):
+		if cast("datetime", get_datetime(self.ends_at)) <= cast("datetime", get_datetime(self.starts_at)):
 			frappe.throw(_("Ends At must be after Starts At."))
 		if self.quantity <= 0:
 			frappe.throw(_("Quantity must be more than 0."))
@@ -134,7 +137,9 @@ class Auction(WebsiteGenerator):
 
 	def validate_holds(self) -> None:
 		provider = holds.require_provider(self.payment_gateway_account)
-		days = (get_datetime(self.ends_at) - get_datetime(self.starts_at)).total_seconds() / SECONDS_PER_DAY
+		days = (
+			cast("datetime", get_datetime(self.ends_at)) - cast("datetime", get_datetime(self.starts_at))
+		).total_seconds() / SECONDS_PER_DAY
 		if days > provider.max_hold_days:
 			frappe.throw(
 				_("This gateway keeps a hold for {0} days; an Authorize at Bid auction can't run longer.").format(
@@ -163,9 +168,9 @@ class Auction(WebsiteGenerator):
 
 	def make_route(self) -> str:
 		# Titles repeat ("Pokemon booster box"), so the route carries part of the random name.
-		return f"{ROUTE_PREFIX}/{self.scrubbed_title()}-{self.name[:ROUTE_SUFFIX_LENGTH]}"
+		return f"{ROUTE_PREFIX}/{self.scrubbed_title()}-{str(self.name)[:ROUTE_SUFFIX_LENGTH]}"
 
-	def get_context(self, context: frappe._dict) -> None:
+	def get_context(self, context: Any) -> None:
 		if not stores.visible(self):
 			raise frappe.PageDoesNotExistError
 		context.no_cache = 1

@@ -5,9 +5,11 @@ still owed when the auction names a gateway."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from importlib import import_module
+from typing import Any, cast
 
 import frappe
 from auction import notify
@@ -44,8 +46,9 @@ def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Se
 	}
 	# Another app carries its own data onto the line (consignment: the listed row), `fn(auction, line)`; auction
 	# imports none of them.
-	for path in frappe.get_hooks("auction_order_line"):
-		frappe.get_attr(path)(auction, item)
+	get_attr = cast("Callable[[str], Callable[..., Any]]", frappe.get_attr)
+	for path in cast("list[str]", frappe.get_hooks("auction_order_line")):
+		get_attr(path)(auction, item)
 	doc: dict[str, Any] = {
 		"doctype": doctype,
 		"company": auction.company,
@@ -60,30 +63,34 @@ def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Se
 	else:
 		# Stock leaves with a Delivery Note, as it does after a Sales Order.
 		doc |= {"posting_date": today, "due_date": today, "update_stock": 0}
-	document = frappe.get_doc(doc)
+	document: Any = frappe.get_doc(doc)
 	if auction.taxes_and_charges:
-		from erpnext.controllers.accounts_controller import get_taxes_and_charges
-
+		get_taxes_and_charges = cast(
+			"Callable[..., Any]",
+			import_module("erpnext.controllers.accounts_controller").get_taxes_and_charges,
+		)
 		document.taxes_and_charges = auction.taxes_and_charges
 		document.set("taxes", get_taxes_and_charges("Sales Taxes and Charges Template", auction.taxes_and_charges))
 	document.insert()
 	document.submit()
-	return Settlement(doctype, document.name), document
+	return Settlement(doctype, str(document.name)), document
 
 
 def book_payment(auction: Any, settlement: Settlement, amount: Decimal, transaction_id: str) -> str:
 	"""A submitted Payment Entry for a captured hold, into the gateway account's payment account."""
-	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
-
+	get_payment_entry = cast(
+		"Callable[..., Any]",
+		import_module("erpnext.accounts.doctype.payment_entry.payment_entry").get_payment_entry,
+	)
 	payment_account = frappe.db.get_value("Payment Gateway Account", auction.payment_gateway_account, "payment_account")
-	entry = get_payment_entry(
+	entry: Any = get_payment_entry(
 		settlement.doctype, settlement.name, party_amount=flt(amount), bank_account=payment_account
 	)
 	entry.reference_no = transaction_id
 	entry.reference_date = nowdate()
 	entry.insert()
 	entry.submit()
-	return entry.name
+	return str(entry.name)
 
 
 def payable(document: Any) -> float:
@@ -94,23 +101,28 @@ def payable(document: Any) -> float:
 def outstanding(settlement: Settlement) -> float:
 	if settlement.doctype == SALES_INVOICE:
 		return flt(frappe.db.get_value(SALES_INVOICE, settlement.name, "outstanding_amount"))
-	order = frappe.db.get_value(
-		SALES_ORDER, settlement.name, ["rounded_total", "grand_total", "advance_paid"], as_dict=True
+	order = cast(
+		"dict[str, Any]",
+		frappe.db.get_value(
+			SALES_ORDER, settlement.name, ["rounded_total", "grand_total", "advance_paid"], as_dict=True
+		),
 	)
-	return payable(order) - flt(order.advance_paid)
+	return payable(order) - flt(order["advance_paid"])
 
 
 def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> str | None:
 	"""A Payment Request for what is still owed, emailed to the buyer, when the auction names a gateway."""
 	if not auction.payment_gateway_account or outstanding(settlement) <= 0:
 		return None
-	from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
-
+	make_payment_request = cast(
+		"Callable[..., Any]",
+		import_module("erpnext.accounts.doctype.payment_request.payment_request").make_payment_request,
+	)
 	# Not order_type="Shopping Cart": that is the webshop checkout's mode, which also commits and turns the
 	# current HTTP response into a redirect to the gateway. ERPNext's own email is muted because it renders the
 	# order as a PDF attachment inside the submit, so a print failure would fail the settlement; notify sends
 	# the app's own template instead.
-	request = make_payment_request(
+	request: Any = make_payment_request(
 		dt=settlement.doctype,
 		dn=settlement.name,
 		payment_gateway_account=auction.payment_gateway_account,
@@ -122,15 +134,19 @@ def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> s
 		return_doc=1,
 	)
 	notify.payment_request(request)
-	return request.name
+	return str(request.name)
 
 
 def cancel(settlement: Settlement) -> None:
 	"""Cancels an unpaid sale: its submitted Payment Requests first (they link to it), then the order or invoice."""
-	for name in frappe.get_all(
-		"Payment Request",
-		filters={"reference_doctype": settlement.doctype, "reference_name": settlement.name, "docstatus": 1},
-		pluck="name",
-	):
+	names = cast(
+		"list[str]",
+		frappe.get_all(
+			"Payment Request",
+			filters={"reference_doctype": settlement.doctype, "reference_name": settlement.name, "docstatus": 1},
+			pluck="name",
+		),
+	)
+	for name in names:
 		frappe.get_doc("Payment Request", name).cancel()
 	frappe.get_doc(settlement.doctype, settlement.name).cancel()

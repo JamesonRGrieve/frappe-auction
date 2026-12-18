@@ -1,8 +1,8 @@
 {
-	"python_type_errors": 160,
+	"python_type_errors": 48,
 	"python_test_type_errors": 82,
 	"python_type_completeness": 91.6129,
-	"python_dead_code": 2,
+	"python_dead_code": 1,
 	"js_type_errors": 10,
 	"js_type_coverage": 98.05,
 	"js_lint": 2,
