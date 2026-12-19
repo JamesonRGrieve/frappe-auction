@@ -51,7 +51,7 @@ SITE=auction.test
 # fetched at depth 1 by its full commit id, installed --no-deps, and installed on the site before the app. Zephyrex
 # apps come from https://git.zephyrex.dev/Zephyrex/<repo>.git, at the commit prod runs (or the batch pins).
 DEPS=(
-	"webshop https://git.zephyrex.dev/Zephyrex/frappe-webshop.git e86d502e3566945c79a170f512f9072a771f004d" # main (version-16)
+	"webshop https://git.zephyrex.dev/Zephyrex/frappe-webshop.git 7db867f9ba8f94b641e6f5e2597059015f0247bf" # main (version-16)
 )
 # The runtime requirements the app and its DEPS declare (pyproject dependencies), which their --no-deps installs
 # leave out: one exact pin per entry at the version prod's env runs, `name==x.y.z`. Frappe CRM needs twilio==8.5.0.
