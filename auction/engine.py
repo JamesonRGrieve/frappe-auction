@@ -133,11 +133,12 @@ def _bid_rows(name: str, bid_type: str = BID) -> list[dict[str, Any]]:
 
 
 def _as_bid(row: Any) -> Bid:
+	"""``row`` is a query row or an Auction Bid document; ``get`` reads both."""
 	return Bid(
-		bidder=str(row["bidder"]),
-		amount=money(row["amount"]),
-		placed=_dt(row["placed_at"]),
-		qty=_qty(row["qty"]),
+		bidder=str(row.get("bidder")),
+		amount=money(row.get("amount")),
+		placed=_dt(row.get("placed_at")),
+		qty=_qty(row.get("qty")),
 	)
 
 
@@ -396,19 +397,20 @@ def _awaiting(bid_name: str) -> tuple[Auction, Any | None]:
 
 def _release(auction: Auction, row: Any) -> None:
 	"""Lets a row's hold go. A gateway that fails to release leaves the hold Authorized and an Error Log entry,
-	and doesn't undo the sale or close that released it."""
-	if row["hold_status"] != AUTHORIZED:
+	and doesn't undo the sale or close that released it. ``row`` is a query row or an Auction Bid document."""
+	if row.get("hold_status") != AUTHORIZED:
 		return
+	name = row.get("name")
 	try:
-		holds.release(auction, row["hold_reference"])
+		holds.release(auction, row.get("hold_reference"))
 	except Exception:
 		frappe.log_error(
-			title=f"Auction Bid {row['name']}: releasing the hold failed",
+			title=f"Auction Bid {name}: releasing the hold failed",
 			reference_doctype="Auction Bid",
-			reference_name=row["name"],
+			reference_name=name,
 		)
 		return
-	frappe.db.set_value("Auction Bid", row["name"], "hold_status", RELEASED)
+	frappe.db.set_value("Auction Bid", name, "hold_status", RELEASED)
 
 
 def _release_holds(auction: Auction, keep: tuple[str, ...] = (), bidder: str | None = None) -> None:
