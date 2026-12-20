@@ -18,6 +18,11 @@ frappe.listview_settings["Auction"] = {
 	add_fields: ["reserve_price", "auction_type", "status", "starts_at", "currency"],
 
 	formatters: {
+		/**
+		 * @param {string | null} value
+		 * @param {FrappeDocField} _df
+		 * @param {FrappeDoc} doc
+		 */
 		current_price(value, _df, doc) {
 			const row = /** @type {AuctionListRow} */ (doc);
 			const amount = /** @type {number | null} */ (/** @type {unknown} */ (value));
@@ -27,6 +32,11 @@ frappe.listview_settings["Auction"] = {
 			const label = met ? __("reserve met") : __("reserve not met");
 			return `${price} <span class="text-muted small">· ${label}</span>`;
 		},
+		/**
+		 * @param {string | null} value
+		 * @param {FrappeDocField} _df
+		 * @param {FrappeDoc} doc
+		 */
 		ends_at(value, _df, doc) {
 			const row = /** @type {AuctionListRow} */ (doc);
 			if (["Sold", "Unsold"].includes(row.status)) return __(row.status);
