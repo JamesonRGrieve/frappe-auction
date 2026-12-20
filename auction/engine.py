@@ -763,27 +763,21 @@ def open_and_close_due(now: datetime | None = None) -> None:
 		OPEN,
 	)
 	frappe.db.commit()
-	due = cast(
-		"list[str]",
-		frappe.get_all(
-			"Auction",
-			filters={
-				"status": ["in", (SCHEDULED, OPEN)],
-				"ends_at": ["<=", now],
-				"settlement_error": ["is", "not set"],
-			},
-			pluck="name",
-		),
+	due = frappe.get_all(
+		"Auction",
+		filters={
+			"status": ["in", (SCHEDULED, OPEN)],
+			"ends_at": ["<=", now],
+			"settlement_error": ["is", "not set"],
+		},
+		pluck="name",
 	)
 	for name in due:
 		_each(name, lambda name=name: close(name, now), "settlement failed")
-	unpaid = cast(
-		"list[str]",
-		frappe.get_all(
-			"Auction",
-			filters={"status": SOLD, "payment_due_at": ["<=", now], "settlement_error": ["is", "not set"]},
-			pluck="name",
-		),
+	unpaid = frappe.get_all(
+		"Auction",
+		filters={"status": SOLD, "payment_due_at": ["<=", now], "settlement_error": ["is", "not set"]},
+		pluck="name",
 	)
 	for name in unpaid:
 		_each(name, lambda name=name: fall_back(name, now), "fallback to the next bidder failed")

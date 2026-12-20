@@ -14,7 +14,7 @@ from frappe import _
 no_cache = 1
 
 
-def get_context(context: frappe._dict) -> None:
+def get_context(context: frappe._dict[str, object]) -> None:
 	context.title = _("Auctions")
 	names = frappe.get_all(
 		"Auction",
@@ -25,7 +25,7 @@ def get_context(context: frappe._dict) -> None:
 	context.auctions = [_card(frappe.get_doc("Auction", name)) for name in names]
 
 
-def _card(auction: Any) -> frappe._dict:
+def _card(auction: Any) -> frappe._dict[str, object]:
 	state = engine.public_state(auction, frappe.session.user)
 	return frappe._dict(
 		title=auction.title,

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -45,11 +45,11 @@ def format_label(auction_type: str) -> str:
 
 
 def lot_image(auction: Any) -> str | None:
-	return auction.image or frappe.db.get_value("Item", auction.item, "image") or None
+	return cast("str | None", auction.image or frappe.db.get_value("Item", auction.item, "image") or None)
 
 
 def lot_description(auction: Any) -> str | None:
-	return auction.description or frappe.db.get_value("Item", auction.item, "description") or None
+	return cast("str | None", auction.description or frappe.db.get_value("Item", auction.item, "description") or None)
 
 
 def headline(state: dict[str, Any]) -> dict[str, str]:

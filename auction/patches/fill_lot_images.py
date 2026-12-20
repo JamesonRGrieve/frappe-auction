@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import frappe
 
 
@@ -10,6 +12,6 @@ def execute() -> None:
 	for name, item in frappe.get_all(
 		"Auction", filters={"image": ["is", "not set"]}, fields=["name", "item"], as_list=True
 	):
-		image = frappe.db.get_value("Item", item, "image")
+		image = frappe.db.get_value("Item", cast("str", item), "image")
 		if image:
-			frappe.db.set_value("Auction", name, "image", image, update_modified=False)
+			frappe.db.set_value("Auction", cast("str", name), "image", image, update_modified=False)

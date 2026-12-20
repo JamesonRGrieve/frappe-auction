@@ -5,7 +5,7 @@ and the request's transaction rolls back."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any, cast
 
@@ -28,7 +28,7 @@ def _published(name: str) -> Any:
 
 
 @contextmanager
-def _refusals(title: str) -> Iterator[None]:
+def _refusals(title: str) -> Generator[None]:
 	try:
 		yield
 	except BidRejected as rejected:

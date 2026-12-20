@@ -139,13 +139,10 @@ def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> s
 
 def cancel(settlement: Settlement) -> None:
 	"""Cancels an unpaid sale: its submitted Payment Requests first (they link to it), then the order or invoice."""
-	names = cast(
-		"list[str]",
-		frappe.get_all(
-			"Payment Request",
-			filters={"reference_doctype": settlement.doctype, "reference_name": settlement.name, "docstatus": 1},
-			pluck="name",
-		),
+	names = frappe.get_all(
+		"Payment Request",
+		filters={"reference_doctype": settlement.doctype, "reference_name": settlement.name, "docstatus": 1},
+		pluck="name",
 	)
 	for name in names:
 		frappe.get_doc("Payment Request", name).cancel()

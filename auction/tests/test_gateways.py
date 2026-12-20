@@ -182,8 +182,10 @@ class BraintreeTest(unittest.TestCase):
 		replay.assert_done()
 
 	def test_confirm_authorizes_the_nonce_for_the_held_amount(self) -> None:
-		variables = {"input": {"paymentMethodId": "nonce-1", "transaction": {"amount": "50.00", "orderId": "bid-1"}}}
-		authorized = {
+		variables: dict[str, object] = {
+			"input": {"paymentMethodId": "nonce-1", "transaction": {"amount": "50.00", "orderId": "bid-1"}},
+		}
+		authorized: dict[str, object] = {
 			"authorizePaymentMethod": {
 				"transaction": {
 					"id": "dHJhbnNhY3Rpb25fYWJj",
@@ -391,8 +393,12 @@ class RefusalsTest(unittest.TestCase):
 				call()
 
 	def test_braintree_refuses_a_transaction_that_isnt_authorized(self) -> None:
-		variables = {"input": {"paymentMethodId": "nonce-1", "transaction": {"amount": "50.00", "orderId": "bid-1"}}}
-		rejected = {"authorizePaymentMethod": {"transaction": {"id": "txn-x", "status": "GATEWAY_REJECTED"}}}
+		variables: dict[str, object] = {
+			"input": {"paymentMethodId": "nonce-1", "transaction": {"amount": "50.00", "orderId": "bid-1"}},
+		}
+		rejected: dict[str, object] = {
+			"authorizePaymentMethod": {"transaction": {"id": "txn-x", "status": "GATEWAY_REJECTED"}},
+		}
 		adapter, _ = BraintreeTest.adapter(self, graphql(braintree.AUTHORIZE, variables, rejected))
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold(), {"nonce": "nonce-1"})

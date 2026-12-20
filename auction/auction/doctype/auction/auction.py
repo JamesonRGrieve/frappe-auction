@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, cast
 
 import frappe
@@ -90,7 +89,7 @@ class Auction(WebsiteGenerator):
 		winning_customer: DF.Link | None
 	# end: auto-generated types
 
-	website = frappe._dict(condition_field="published", page_title_field="title")
+	website: frappe._dict[str, str] = frappe._dict(condition_field="published", page_title_field="title")
 
 	def validate(self) -> None:
 		self.validate_terms()
@@ -101,7 +100,7 @@ class Auction(WebsiteGenerator):
 	def validate_terms(self) -> None:
 		if self.auction_type not in rules.FORMATS:
 			frappe.throw(_("Unknown auction type {0}.").format(self.auction_type))
-		if cast("datetime", get_datetime(self.ends_at)) <= cast("datetime", get_datetime(self.starts_at)):
+		if get_datetime(self.ends_at) <= get_datetime(self.starts_at):
 			frappe.throw(_("Ends At must be after Starts At."))
 		if self.quantity <= 0:
 			frappe.throw(_("Quantity must be more than 0."))
@@ -137,9 +136,7 @@ class Auction(WebsiteGenerator):
 
 	def validate_holds(self) -> None:
 		provider = holds.require_provider(self.payment_gateway_account)
-		days = (
-			cast("datetime", get_datetime(self.ends_at)) - cast("datetime", get_datetime(self.starts_at))
-		).total_seconds() / SECONDS_PER_DAY
+		days = (get_datetime(self.ends_at) - get_datetime(self.starts_at)).total_seconds() / SECONDS_PER_DAY
 		if days > provider.max_hold_days:
 			frappe.throw(
 				_("This gateway keeps a hold for {0} days; an Authorize at Bid auction can't run longer.").format(
@@ -163,7 +160,7 @@ class Auction(WebsiteGenerator):
 			return
 		changed = [field for field in TERMS_FIELDS if self.has_value_changed(field)]
 		if changed:
-			labels = ", ".join(self.meta.get_label(field) for field in changed)
+			labels = ", ".join(cast("str", self.meta.get_label(field)) for field in changed)
 			frappe.throw(_("{0} can't change once bidding has started.").format(labels))
 
 	def make_route(self) -> str:

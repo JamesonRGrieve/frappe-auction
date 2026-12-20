@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import frappe
@@ -16,6 +16,9 @@ from auction import engine, rules
 from auction.rules import BidRejected
 from erpnext.tests.utils import ERPNextTestSuite
 from frappe.utils import now_datetime
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 COMPANY = "_Test Company"
 LOT = "_Test Auction Lot"
@@ -301,7 +304,7 @@ class TestUniform(AuctionTestCase):
 		)
 		self.assertEqual([(w.bidder, w.units_won) for w in won], [(user("ann"), 2), (user("bob"), 2), (user("cat"), 1)])
 		for winner in won:
-			order = self.order(winner.sales_order)
+			order = self.order(cast("str", winner.sales_order))
 			self.assertEqual((order.items[0].rate, order.items[0].qty), (20, winner.units_won))
 		self.assertEqual(engine.public_state(auction, user("cat"), self.now + 2 * HOUR)["you_won_units"], 1)
 
@@ -326,7 +329,11 @@ class TestBestOffer(AuctionTestCase):
 			fields=["bidder", "amount", "offer_status"],
 			order_by="placed_at asc, creation asc",
 		)
-		return {f"{row.bidder.split('.')[0]} {int(row.amount)}": row.offer_status for row in rows}
+		result: dict[str, str] = {}
+		for row in rows:
+			bidder, amount = cast("str", row.bidder), cast("float", row.amount)
+			result[f"{bidder.split('.')[0]} {int(amount)}"] = cast("str", row.offer_status)
+		return result
 
 	def test_offers_are_decided_by_thresholds_or_left_for_the_seller(self) -> None:
 		auction = self.make(rules.BEST_OFFER, auto_accept_offer=90, auto_decline_offer=50)
@@ -429,7 +436,7 @@ def ensure_gateway_account() -> str:
 			.name
 		)
 	frappe.db.commit()
-	return account
+	return cast("str", account)
 
 
 class TestHolds(AuctionTestCase):
@@ -686,7 +693,9 @@ def emailed_to(reference: str, doctype: str = "Payment Request") -> list[str]:
 	queued = queued_emails(reference, doctype)
 	if not queued:
 		return []
-	return frappe.get_all("Email Queue Recipient", filters={"parent": ["in", queued]}, pluck="recipient")
+	return cast(
+		"list[str]", frappe.get_all("Email Queue Recipient", filters={"parent": ["in", queued]}, pluck="recipient")
+	)
 
 
 class TestPaymentRequest(AuctionTestCase):
@@ -801,7 +810,7 @@ class TestOfferDeclinedEmail(AuctionTestCase):
 		bob = self.offer(auction, "bob")
 		engine.decline_offer(bob)
 		[queued] = queued_emails(bob, "Auction Bid")
-		self.assertIn("Custom decline", frappe.db.get_value("Email Queue", queued, "message"))
+		self.assertIn("Custom decline", cast("str", frappe.db.get_value("Email Queue", queued, "message")))
 
 
 class TestRunnerUp(AuctionTestCase):
@@ -935,7 +944,9 @@ class TestBlindBids(AuctionTestCase):
 		frappe.set_user(viewer)
 		try:
 			names = [auction.name for auction in auctions]
-			return set(frappe.get_list("Auction Bid", filters={"auction": ["in", names]}, pluck="auction"))
+			return set(
+				cast("list[str]", frappe.get_list("Auction Bid", filters={"auction": ["in", names]}, pluck="auction"))
+			)
 		finally:
 			frappe.set_user("Administrator")
 
@@ -1025,7 +1036,7 @@ class TestEngineEdges(AuctionTestCase):
 
 	def test_a_buyer_without_a_portal_customer_buys_through_the_webshop(self) -> None:
 		stranger = "dan.auction@example.com"
-		party = frappe._dict(doctype="Customer", name=customer("ann"))
+		party: frappe._dict[str, str] = frappe._dict(doctype="Customer", name=customer("ann"))
 		with patch("webshop.webshop.shopping_cart.cart.get_party", return_value=party):
 			self.assertEqual(engine.customer_for(stranger), customer("ann"))
 		with patch("webshop.webshop.shopping_cart.cart.get_party", return_value=None):
@@ -1065,7 +1076,7 @@ class TestEngineEdges(AuctionTestCase):
 		self.assertEqual(engine.public_state(ended, "Guest", self.now + 2 * HOUR)["status"], "Closing")
 
 	def test_a_clock_with_no_interval_or_not_started_has_no_next_step(self) -> None:
-		no_interval = frappe._dict(starts_at=self.now - HOUR, step_interval_seconds=0)
+		no_interval: Auction = cast("Auction", frappe._dict(starts_at=self.now - HOUR, step_interval_seconds=0))
 		self.assertIsNone(engine._seconds_to_next_step(no_interval, self.now))
-		not_started = frappe._dict(starts_at=self.now + HOUR, step_interval_seconds=60)
+		not_started: Auction = cast("Auction", frappe._dict(starts_at=self.now + HOUR, step_interval_seconds=60))
 		self.assertIsNone(engine._seconds_to_next_step(not_started, self.now))

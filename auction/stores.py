@@ -8,7 +8,7 @@ app installs on a site without the webshop and gains the field when the webshop 
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import frappe
 from frappe import _
@@ -70,7 +70,7 @@ def ensure_field() -> None:
 	)
 	if existing:
 		if existing.module != MODULE:
-			frappe.db.set_value("Custom Field", existing.name, "module", MODULE)
+			frappe.db.set_value("Custom Field", cast("str", existing.name), "module", MODULE)
 		return
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_field
 

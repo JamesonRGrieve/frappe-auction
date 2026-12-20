@@ -8,6 +8,7 @@ The store a request belongs to comes from frappe-public-site-router by host; her
 
 from __future__ import annotations
 
+from typing import cast
 from unittest.mock import patch
 
 import frappe
@@ -60,22 +61,28 @@ class TestStores(AuctionTestCase):
 		ensure_store(OTHER_STORE, OTHER_COMPANY)
 		frappe.db.commit()
 
-	def field(self) -> dict:
-		return frappe.db.get_value(
-			"Custom Field", {"dt": "Auction", "fieldname": stores.FIELD}, ["name", "module"], as_dict=True
+	def field(self) -> frappe._dict[str, str]:
+		return cast(
+			"frappe._dict[str, str]",
+			frappe.db.get_value(
+				"Custom Field", {"dt": "Auction", "fieldname": stores.FIELD}, ["name", "module"], as_dict=True
+			),
 		)
+
+	def field_name(self) -> str:
+		return cast("str", self.field().name)
 
 	def test_the_install_adds_the_store_field(self) -> None:
 		self.assertTrue(frappe.get_meta("Auction").has_field(stores.FIELD))
 		self.assertEqual(self.field().module, stores.MODULE)
 
 	def test_a_migrate_makes_the_field_again_if_it_is_gone(self) -> None:
-		frappe.delete_doc("Custom Field", self.field().name, ignore_permissions=True)
+		frappe.delete_doc("Custom Field", self.field_name(), ignore_permissions=True)
 		stores.ensure_field()
 		self.assertEqual(self.field().module, stores.MODULE)
 
 	def test_a_migrate_tags_a_field_made_without_the_module(self) -> None:
-		frappe.db.set_value("Custom Field", self.field().name, "module", None)
+		frappe.db.set_value("Custom Field", self.field_name(), "module", None)
 		stores.ensure_field()
 		self.assertEqual(self.field().module, stores.MODULE)
 
@@ -114,9 +121,9 @@ class TestStores(AuctionTestCase):
 		self.assertIn("Unscoped lot", listing)
 
 	def test_a_migrate_leaves_a_tagged_field_alone(self) -> None:
-		before = frappe.db.get_value("Custom Field", self.field().name, "modified")
+		before = frappe.db.get_value("Custom Field", self.field_name(), "modified")
 		stores.ensure_field()
-		self.assertEqual(frappe.db.get_value("Custom Field", self.field().name, "modified"), before)
+		self.assertEqual(frappe.db.get_value("Custom Field", self.field_name(), "modified"), before)
 
 	def test_without_the_webshop_no_request_has_a_store(self) -> None:
 		with patch("auction.stores.available", return_value=False):

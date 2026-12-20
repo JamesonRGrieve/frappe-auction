@@ -11,6 +11,7 @@ import json
 import unittest
 from keyword import iskeyword
 from pathlib import Path
+from typing import cast
 
 APP = Path(__file__).resolve().parents[1]
 # frappe.model.no_value_fields and table_fields; the DF names in frappe.types; the exporter's non-nullable types.
@@ -65,8 +66,9 @@ def expected(doc: dict[str, object]) -> Block:
 	block: Block = {}
 	fields = doc.get("fields")
 	assert isinstance(fields, list)
-	for field in fields:
-		assert isinstance(field, dict)
+	for item in fields:
+		assert isinstance(item, dict)
+		field = cast("dict[str, object]", item)
 		fieldname = str(field["fieldname"])
 		if iskeyword(fieldname) or (field.get("is_virtual") and not field.get("options")):
 			continue
