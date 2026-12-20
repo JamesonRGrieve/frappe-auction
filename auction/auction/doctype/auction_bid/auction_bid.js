@@ -3,6 +3,10 @@
 frappe.ui.form.on("Auction Bid", {
 	refresh(frm) {
 		if (frm.doc.bid_type !== "Offer" || frm.doc.offer_status !== "Pending") return;
+		/**
+		 * @param {string} method
+		 * @param {string} prompt
+		 */
 		const answer = (method, prompt) =>
 			frappe.confirm(prompt, () =>
 				frappe.call({ method, args: { bid: frm.doc.name } }).then(() => frm.reload_doc()),
@@ -11,7 +15,7 @@ frappe.ui.form.on("Auction Bid", {
 			answer(
 				"auction.api.accept_offer",
 				__("Sell the lot to this buyer at {0}? Their Sales Order is created at once.", [
-					format_currency(frm.doc.amount),
+					format_currency(/** @type {number} */ (frm.doc.amount)),
 				]),
 			),
 		);
