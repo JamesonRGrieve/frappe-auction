@@ -9,11 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib import import_module
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from auction import notify
 from frappe.utils import flt, nowdate
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 SALES_ORDER = "Sales Order"
 SALES_INVOICE = "Sales Invoice"
@@ -76,7 +79,7 @@ def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Se
 	return Settlement(doctype, str(document.name)), document
 
 
-def book_payment(auction: Any, settlement: Settlement, amount: Decimal, transaction_id: str) -> str:
+def book_payment(auction: Auction, settlement: Settlement, amount: Decimal, transaction_id: str) -> str:
 	"""A submitted Payment Entry for a captured hold, into the gateway account's payment account."""
 	get_payment_entry = cast(
 		"Callable[..., Any]",
@@ -110,7 +113,7 @@ def outstanding(settlement: Settlement) -> float:
 	return payable(order) - flt(order["advance_paid"])
 
 
-def request_payment(auction: Any, settlement: Settlement, buyer_email: str) -> str | None:
+def request_payment(auction: Auction, settlement: Settlement, buyer_email: str) -> str | None:
 	"""A Payment Request for what is still owed, emailed to the buyer, when the auction names a gateway."""
 	if not auction.payment_gateway_account or outstanding(settlement) <= 0:
 		return None

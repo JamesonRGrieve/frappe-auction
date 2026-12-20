@@ -5,10 +5,13 @@ send never undoes the sale or answer that sent it: it is an Error Log for staff 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from frappe import _
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 SETTINGS = "Auction Settings"
 # Auction Settings field -> the template the app ships (auction/fixtures/email_template.json).
@@ -56,7 +59,7 @@ def payment_request(request: Any) -> None:
 	send(PAYMENT_REQUEST, request.email_to, context, request.doctype, request.name)
 
 
-def offer_declined(auction: Any, bid_name: str) -> None:
+def offer_declined(auction: Auction, bid_name: str) -> None:
 	"""Tells a bidder their pending offer was declined, by staff or because the lot sold."""
 	from frappe.utils import get_url
 

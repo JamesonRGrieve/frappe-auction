@@ -67,7 +67,7 @@ def _precision() -> int:
 	return cint(frappe.db.get_default("currency_precision")) or DEFAULT_CURRENCY_PRECISION
 
 
-def money(value: Any) -> Decimal:
+def money(value: object) -> Decimal:
 	"""A currency amount from the database or a request, rounded to the site's currency precision."""
 	try:
 		amount = Decimal(str(value).strip())
@@ -78,7 +78,7 @@ def money(value: Any) -> Decimal:
 	return Decimal(str(flt(amount, _precision())))
 
 
-def _optional_money(value: Any) -> Decimal | None:
+def _optional_money(value: object) -> Decimal | None:
 	return money(value) if value else None
 
 
@@ -86,7 +86,7 @@ def _qty(value: Any) -> Decimal:
 	return Decimal(str(flt(value)))
 
 
-def _units(value: Any) -> Decimal:
+def _units(value: object) -> Decimal:
 	try:
 		return Decimal(str(value).strip())
 	except (InvalidOperation, AttributeError) as error:

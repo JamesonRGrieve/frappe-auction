@@ -8,10 +8,13 @@ app installs on a site without the webshop and gains the field when the webshop 
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from frappe import _
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 FIELD = "webshop_store"
 MODULE = "Auction"
@@ -37,20 +40,20 @@ def filters() -> dict[str, Any]:
 	return {FIELD: store} if store else {}
 
 
-def visible(auction: Any) -> bool:
+def visible(auction: Auction) -> bool:
 	store = current_store()
 	return not store or auction.get(FIELD) == store
 
 
-def require_visible(auction: Any) -> None:
+def require_visible(auction: Auction) -> None:
 	"""A page or call for another store's auction is a 404 here, as if it didn't exist."""
 	if not visible(auction):
 		raise frappe.DoesNotExistError(_("Auction {0} not found").format(auction.name))
 
 
-def validate(auction: Any) -> None:
+def validate(auction: Auction) -> None:
 	"""An auction sells for its store's own company."""
-	store = auction.get(FIELD)
+	store = cast("str | None", auction.get(FIELD))
 	if not store:
 		return
 	company = frappe.db.get_value(STORE_DOCTYPE, store, "company")

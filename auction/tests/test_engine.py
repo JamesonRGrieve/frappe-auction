@@ -64,7 +64,7 @@ def ensure_buyer(buyer: str) -> None:
 
 class AuctionTestCase(ERPNextTestSuite):
 	def setUp(self) -> None:
-		self.now = now_datetime().replace(microsecond=0)
+		self.now: datetime = now_datetime().replace(microsecond=0)
 		for name in frappe.get_all("Auction", filters={"item": LOT}, pluck="name"):
 			frappe.db.delete("Auction Bid", {"auction": name})
 			frappe.db.delete("Auction", {"name": name})
@@ -442,8 +442,8 @@ def ensure_gateway_account() -> str:
 class TestHolds(AuctionTestCase):
 	def setUp(self) -> None:
 		super().setUp()
-		self.account = ensure_gateway_account()
-		self.gateway = FakeGateway()
+		self.account: str = ensure_gateway_account()
+		self.gateway: FakeGateway = FakeGateway()
 		patcher = patch("auction.holds.provider_for", return_value=self.gateway)
 		patcher.start()
 		self.addCleanup(patcher.stop)
@@ -817,7 +817,7 @@ class TestRunnerUp(AuctionTestCase):
 	def setUp(self) -> None:
 		super().setUp()
 		ensure_outgoing_email_account()
-		self.closed = self.now + 2 * HOUR
+		self.closed: datetime = self.now + 2 * HOUR
 
 	def sold(self, *bids: tuple[str, str], **values: Any) -> Any:
 		"""An English lot that gives its winner a day to pay, closed after `bids`."""

@@ -23,11 +23,14 @@ on_authorized, on_failed, return_url) -> str``
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from frappe import _
 from frappe.utils import flt, get_url
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 HOLD_METHODS = ("get_hold_url", "release_hold", "capture_hold")
 ON_AUTHORIZED = "auction.engine.hold_authorized"
@@ -62,7 +65,7 @@ def require_provider(payment_gateway_account: str | None) -> Any:
 	return provider
 
 
-def request(auction: Any, row: Any) -> str:
+def request(auction: Auction, row: Any) -> str:
 	"""The page where the buyer authorizes this row's hold."""
 	provider = require_provider(auction.payment_gateway_account)
 	return provider.get_hold_url(
@@ -79,22 +82,22 @@ def request(auction: Any, row: Any) -> str:
 	)
 
 
-def release(auction: Any, hold_reference: str) -> None:
+def release(auction: Auction, hold_reference: str) -> None:
 	require_provider(auction.payment_gateway_account).release_hold(hold_reference)
 
 
-def capture(auction: Any, hold_reference: str, amount: Decimal) -> str:
+def capture(auction: Auction, hold_reference: str, amount: Decimal) -> str:
 	return require_provider(auction.payment_gateway_account).capture_hold(hold_reference, flt(amount), auction.currency)
 
 
-def hold_request(auction: Any, row: Any) -> Any:
+def hold_request(auction: Auction, row: Any) -> Any:
 	"""The row's hold as an adapter sees it (``auction.gateways.base.HoldRequest``)."""
 	from auction.gateways.base import HoldRequest, hold_page_url
 
 	return HoldRequest(
 		name=row.name,
 		amount=Decimal(str(flt(row.hold_amount))),
-		currency=auction.currency,
+		currency=cast("str", auction.currency),
 		description=_("Held for your {0} on {1}").format(_(row.bid_type).lower(), auction.title),
 		payer_email=row.bidder,
 		reference=row.hold_reference or None,

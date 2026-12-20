@@ -14,8 +14,8 @@ class Response:
 		self.status_code = status
 		self._body = body
 		# NVP gateways answer with a form-encoded string, the rest with JSON.
-		self.text = body if isinstance(body, str) else json.dumps(body)
-		self.content = self.text.encode() if body is not None else b""
+		self.text: str = body if isinstance(body, str) else json.dumps(body)
+		self.content: bytes = self.text.encode() if body is not None else b""
 
 	def json(self) -> Any:
 		return self._body
@@ -28,7 +28,7 @@ def exchange(method: str, url: str, response: Any, status: int = 200, **expected
 
 class Replay:
 	def __init__(self, *exchanges: dict[str, Any]) -> None:
-		self.pending = list(exchanges)
+		self.pending: list[dict[str, Any]] = list(exchanges)
 		self.sent: list[dict[str, Any]] = []
 
 	def __call__(self, method: str, url: str, timeout: float | None = None, **request: Any) -> Response:
