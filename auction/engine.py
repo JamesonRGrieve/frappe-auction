@@ -28,6 +28,7 @@ from frappe.utils import cint, flt, fmt_money, get_datetime, now_datetime
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
 
 SCHEDULED = "Scheduled"
 OPEN = "Open"
@@ -385,12 +386,12 @@ def hold_failed(bid_name: str, reason: str) -> None:
 		row.db_set({"hold_status": FAILED, "hold_error": reason})
 
 
-def _awaiting(bid_name: str) -> tuple[Auction, Any | None]:
+def _awaiting(bid_name: str) -> tuple[Auction, AuctionBid | None]:
 	auction_name = cast("str | None", frappe.db.get_value("Auction Bid", bid_name, "auction"))
 	if not auction_name:
 		raise frappe.DoesNotExistError(_("Auction Bid {0} not found").format(bid_name))
 	auction = _locked(auction_name)
-	row: Any = frappe.get_doc("Auction Bid", bid_name)
+	row: AuctionBid = cast("AuctionBid", frappe.get_doc("Auction Bid", bid_name))
 	# A gateway may report twice; only the first report of a waiting row counts.
 	return auction, row if row.hold_status == AWAITING else None
 
@@ -523,12 +524,12 @@ def _set_pending_offers(auction: Auction, status: str, bidder: str | None = None
 			notify.offer_declined(auction, pending_name)
 
 
-def _pending_offer(bid_name: str) -> tuple[Auction, Any]:
+def _pending_offer(bid_name: str) -> tuple[Auction, AuctionBid]:
 	auction_name = cast("str | None", frappe.db.get_value("Auction Bid", bid_name, "auction"))
 	if not auction_name:
 		raise frappe.DoesNotExistError(_("Offer {0} not found").format(bid_name))
 	auction = _locked(auction_name)
-	row: Any = frappe.get_doc("Auction Bid", bid_name)
+	row: AuctionBid = cast("AuctionBid", frappe.get_doc("Auction Bid", bid_name))
 	if row.bid_type != OFFER or row.offer_status != rules.OFFER_PENDING:
 		raise BidRejected(_("Only a pending offer can be answered."))
 	if auction.status in CLOSED_STATUSES:
@@ -549,7 +550,7 @@ def decline_offer(bid_name: str) -> None:
 	auction, row = _pending_offer(bid_name)
 	row.db_set("offer_status", rules.OFFER_DECLINED)
 	_release(auction, row)
-	notify.offer_declined(auction, row.name)
+	notify.offer_declined(auction, cast("str", row.name))
 
 
 # Closing.

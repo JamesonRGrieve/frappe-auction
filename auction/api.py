@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import frappe
 from auction import display, engine, holds, stores
@@ -16,11 +16,15 @@ from auction.rules import BidRejected
 from frappe import _
 from frappe.utils import get_datetime
 
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
+	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
+
 SELLER_ROLES = ("Sales Manager", "System Manager")
 
 
-def _published(name: str) -> Any:
-	auction: Any = frappe.get_doc("Auction", name)
+def _published(name: str) -> Auction:
+	auction: Auction = cast("Auction", frappe.get_doc("Auction", name))
 	if not auction.published:
 		raise frappe.DoesNotExistError
 	stores.require_visible(auction)
@@ -45,7 +49,7 @@ def desk_state(auction: str) -> dict[str, Any]:
 	"""The live figures for the Auction form's head: what a visitor sees (so sealed bids stay hidden until the
 	close), with the headline text, for anyone who may read the auction. Staff screens show site time unlabelled
 	(FDM, 2026-12-10), so the start and end also come as the stored values for the form to format."""
-	doc: Any = frappe.get_doc("Auction", auction)
+	doc: Auction = cast("Auction", frappe.get_doc("Auction", auction))
 	doc.check_permission("read")
 	state = engine.public_state(doc, "Guest")
 	return state | {
@@ -102,12 +106,12 @@ def confirm_hold(bid: str, **payload: Any) -> dict[str, Any]:
 	"""The buyer's gateway form finished: check with the gateway that the amount is held, then let the row
 	count (or fail it, with the gateway's reason)."""
 	payload.pop("cmd", None)
-	row: Any = frappe.get_doc("Auction Bid", bid)
+	row: AuctionBid = cast("AuctionBid", frappe.get_doc("Auction Bid", bid))
 	if row.bidder != frappe.session.user:
 		raise frappe.PermissionError
-	auction: Any = frappe.get_doc("Auction", row.auction)
+	auction: Auction = cast("Auction", frappe.get_doc("Auction", row.auction))
 	stores.require_visible(auction)
-	adapter = holds.require_provider(cast("str | None", auction.payment_gateway_account))
+	adapter = holds.require_provider(auction.payment_gateway_account)
 	hold = holds.hold_request(auction, row)
 	try:
 		reference = adapter.confirm(hold, payload)
