@@ -7,9 +7,10 @@ app_publisher = "Zephyrex Technologies Limited"
 app_description = "English, Dutch and sealed-bid auctions for ERPNext items, sold through the website"
 app_email = "info@zephyrex.ca"
 app_license = "AGPL-3.0-or-later"
-app_version = _version
+app_version: str = _version
 
-required_apps = ["frappe", "erpnext"]
+# The type is a comment because bench reads this line as text: it needs `required_apps = [`.
+required_apps = ["frappe", "erpnext"]  # type: list[str]
 
 # Doctype controllers carry their fields' types (the TYPE_CHECKING blocks), kept current when a doctype is saved.
 export_python_type_annotations = True
@@ -19,13 +20,13 @@ after_install = "auction.stores.ensure_field"
 after_migrate = "auction.stores.ensure_field"
 
 # Opens auctions whose start has come and settles those whose end has passed.
-scheduler_events = {"cron": {"* * * * *": ["auction.engine.open_and_close_due"]}}
+scheduler_events: dict[str, dict[str, list[str]]] = {"cron": {"* * * * *": ["auction.engine.open_and_close_due"]}}
 
 # Sealed and Uniform Price bids are hidden from staff until the close (auction.permissions).
-permission_query_conditions = {"Auction Bid": "auction.permissions.auction_bid_query"}
-has_permission = {"Auction Bid": "auction.permissions.auction_bid_has_permission"}
+permission_query_conditions: dict[str, str] = {"Auction Bid": "auction.permissions.auction_bid_query"}
+has_permission: dict[str, str] = {"Auction Bid": "auction.permissions.auction_bid_has_permission"}
 
 # The emails' templates; staff can point Auction Settings at their own (auction.notify).
-fixtures = [
+fixtures: list[dict[str, object]] = [
 	{"dt": "Email Template", "filters": [["name", "in", ["Auction Payment Request", "Auction Offer Declined"]]]}
 ]
