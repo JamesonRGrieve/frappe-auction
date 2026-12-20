@@ -6,6 +6,7 @@ https://developer.paypal.com/api/nvp-soap/do-capture-nvp/"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import parse_qs, urlencode
 
@@ -61,7 +62,7 @@ class PayPalHolds(HoldAdapter):
 		approve = f"{self._endpoints()[1]}?{urlencode({'cmd': '_express-checkout', 'token': reply['TOKEN']})}"
 		return {"approve_url": approve}, reply["TOKEN"]
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		token, payer = payload.get("token"), payload.get("PayerID")
 		if not token or not payer or token != hold.reference:
 			raise HoldRefused("PayPal didn't approve this hold.")

@@ -4,7 +4,7 @@ amounts in the currency's minor units, and errors that never carry a credential.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -108,7 +108,7 @@ class HoldAdapter:
 		"""What the hold page's template needs, and a reference to remember for `confirm` (or None)."""
 		raise NotImplementedError
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		"""Checks with the gateway that the amount is held for this row; returns the hold's reference."""
 		raise NotImplementedError
 

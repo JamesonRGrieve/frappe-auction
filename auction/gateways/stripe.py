@@ -5,6 +5,7 @@ https://docs.stripe.com/payments/place-a-hold-on-a-payment-method"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
@@ -46,7 +47,7 @@ class StripeHolds(HoldAdapter):
 			"id"
 		]
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		if not hold.reference:
 			raise HoldRefused("No card authorization was started.")
 		intent = self._intent(hold.reference)

@@ -10,6 +10,7 @@ amount_cents)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
@@ -88,7 +89,7 @@ class PaymobHolds(HoldAdapter):
 		iframe = f"{API}/acceptance/iframes/{self.controller.iframe}?payment_token={key['token']}"
 		return {"iframe_url": iframe}, order_id
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		transaction_id = str(payload.get("id") or "")
 		if not hold.reference or not transaction_id.isdigit():
 			raise HoldRefused("Paymob didn't authorize the amount.")

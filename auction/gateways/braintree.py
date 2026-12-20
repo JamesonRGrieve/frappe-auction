@@ -7,6 +7,7 @@ https://graphql.braintreepayments.com/guides/payment_method_authorization/"""
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from typing import Any
 
 from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text
@@ -47,7 +48,7 @@ class BraintreeHolds(HoldAdapter):
 	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
 		return {"client_token": self._query(CLIENT_TOKEN)["createClientToken"]["clientToken"]}, None
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		nonce = payload.get("nonce")
 		if not nonce:
 			raise HoldRefused("No card was given.")

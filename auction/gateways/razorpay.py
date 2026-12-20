@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Mapping
 from typing import Any
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
@@ -46,7 +47,7 @@ class RazorpayHolds(HoldAdapter):
 		}
 		return page, order["id"]
 
-	def confirm(self, hold: HoldRequest, payload: dict[str, Any]) -> str:
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		payment_id = payload.get("razorpay_payment_id") or ""
 		signature = payload.get("razorpay_signature") or ""
 		if not hold.reference or not payment_id:
