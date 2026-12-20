@@ -5,7 +5,7 @@ of an unknown document type. The Auction controller's own refusals are in its te
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import frappe
@@ -15,6 +15,9 @@ from auction.gateways.stripe import StripeHolds
 from auction.tests.gateway_replay import Controller
 from auction.tests.test_engine import AuctionTestCase, FakeGateway, ensure_gateway_account, user
 from auction.tests.test_pages import render_page
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 FORBIDDEN = 403
 
@@ -96,7 +99,7 @@ class TestSellerMethods(ApiTestCase):
 		auction = self.make(rules.BEST_OFFER)
 		bid = self.offer(auction, "ann")
 		made = api.accept_offer(bid)
-		self.assertEqual(frappe.get_doc("Auction", auction.name).sales_order, made)
+		self.assertEqual(cast("Auction", frappe.get_doc("Auction", auction.name)).sales_order, made)
 		with self.assertRaisesRegex(frappe.ValidationError, "Only a pending offer"):
 			api.accept_offer(bid)
 		with self.assertRaisesRegex(frappe.ValidationError, "Only a pending offer"):

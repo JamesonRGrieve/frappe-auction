@@ -11,7 +11,7 @@ amount_cents)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
 
@@ -37,7 +37,8 @@ NOT_KNOWN = "NA"
 def hold_integration() -> int:
 	import frappe
 
-	return int(frappe.db.get_single_value("Auction Settings", "paymob_hold_integration") or 0)
+	enabled = cast("int | str | None", frappe.db.get_single_value("Auction Settings", "paymob_hold_integration"))
+	return int(enabled or 0)
 
 
 class PaymobHolds(HoldAdapter):
@@ -52,7 +53,7 @@ class PaymobHolds(HoldAdapter):
 		"""One order per bid: a reloaded page gets a new payment key for the order it already has."""
 		if hold.reference:
 			return hold.reference
-		body = {
+		body: dict[str, object] = {
 			"auth_token": token,
 			"delivery_needed": "false",
 			"amount_cents": cents,
@@ -100,7 +101,7 @@ class PaymobHolds(HoldAdapter):
 			and transaction.get("is_auth") is True
 			and not transaction.get("is_capture")
 			and not transaction.get("is_voided")
-			and str((transaction.get("order") or {}).get("id")) == hold.reference
+			and str(cast("dict[str, object]", transaction.get("order") or {}).get("id")) == hold.reference
 			and transaction.get("amount_cents") == minor_units(hold.amount, hold.currency)
 		)
 		if not held:

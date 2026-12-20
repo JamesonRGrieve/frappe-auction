@@ -6,7 +6,7 @@ https://docs.stripe.com/payments/place-a-hold-on-a-payment-method"""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
 
@@ -55,7 +55,7 @@ class StripeHolds(HoldAdapter):
 			raise HoldRefused("Your card didn't authorize the amount.")
 		if (
 			intent.get("amount") != minor_units(hold.amount, hold.currency)
-			or (intent.get("metadata") or {}).get("auction_bid") != hold.name
+			or cast("dict[str, object]", intent.get("metadata") or {}).get("auction_bid") != hold.name
 		):
 			raise HoldRefused("The authorization doesn't match this bid.")
 		return intent["id"]

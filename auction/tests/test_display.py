@@ -6,7 +6,7 @@ history, and the desk's live figures for staff only."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -51,7 +51,7 @@ class TestSiteTime(AuctionTestCase):
 
 class TestLot(AuctionTestCase):
 	def item_has(self, **values: Any) -> None:
-		old = frappe.db.get_value("Item", LOT, list(values), as_dict=True)
+		old = cast("dict[str, object]", frappe.db.get_value("Item", LOT, list(values), as_dict=True))
 		frappe.db.set_value("Item", LOT, values)
 		self.addCleanup(frappe.db.set_value, "Item", LOT, dict(old))
 
@@ -225,7 +225,7 @@ class TestBuyerTimes(AuctionTestCase):
 		self.bid(auction, "ann", "20")
 		state = engine.public_state(self.reload(auction), "Guest", self.now)
 		placed = frappe.db.get_value("Auction Bid", {"auction": auction.name}, "placed_at")
-		self.assertEqual(state["history"][0]["at_iso"], display.instant(placed))
+		self.assertEqual(state["history"][0]["at_iso"], display.instant(cast("datetime", placed)))
 		frappe.db.commit()
 		body = render_page(f"/{auction.route}")[1]
 		self.assertIn(f'datetime="{state["ends_at_iso"]}"', body)

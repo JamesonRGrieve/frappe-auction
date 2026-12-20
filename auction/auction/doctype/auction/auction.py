@@ -126,7 +126,7 @@ class Auction(WebsiteGenerator):
 		if self.auction_type == rules.SEALED and self.sealed_pricing not in rules.SEALED_PRICING:
 			frappe.throw(_("Choose the sealed pricing."))
 		if self.auction_type == rules.DUTCH:
-			if self.floor_price is None or self.floor_price < 0 or self.floor_price >= self.start_price:
+			if self.get("floor_price") is None or self.floor_price < 0 or self.floor_price >= self.start_price:
 				frappe.throw(_("Floor Price must be at least 0 and below the Start Price."))
 			if (self.price_step or 0) <= 0:
 				frappe.throw(_("Price Drop per Step must be more than 0."))

@@ -66,7 +66,7 @@ def expected(doc: dict[str, object]) -> Block:
 	block: Block = {}
 	fields = doc.get("fields")
 	assert isinstance(fields, list)
-	for item in fields:
+	for item in cast("list[object]", fields):
 		assert isinstance(item, dict)
 		field = cast("dict[str, object]", item)
 		fieldname = str(field["fieldname"])
@@ -96,7 +96,7 @@ def declared(controller: Path, cls: str) -> Block | None:
 
 
 def doctypes() -> list[tuple[dict[str, object], Path]]:
-	found = []
+	found: list[tuple[dict[str, object], Path]] = []
 	for path in sorted(APP.glob("*/doctype/*/*.json")):
 		doc = json.loads(path.read_text())
 		if doc.get("doctype") == "DocType" and path.stem == scrub(doc["name"]):

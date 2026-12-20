@@ -34,7 +34,7 @@ class Settlement:
 		return "sales_invoice" if self.doctype == SALES_INVOICE else "sales_order"
 
 
-def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Settlement, Any]:
+def create(auction: Any, customer: str, qty: Decimal | float, rate: Decimal | float) -> tuple[Settlement, Any]:
 	"""The buyer's submitted order or invoice for `qty` of the auction's item at `rate`."""
 	doctype = auction.settle_as or SALES_ORDER
 	if doctype not in SETTLE_AS:
@@ -79,15 +79,16 @@ def create(auction: Any, customer: str, qty: Decimal, rate: Decimal) -> tuple[Se
 	return Settlement(doctype, str(document.name)), document
 
 
-def book_payment(auction: Auction, settlement: Settlement, amount: Decimal, transaction_id: str) -> str:
+def book_payment(auction: Auction, settlement: Settlement, amount: Decimal | float, transaction_id: str) -> str:
 	"""A submitted Payment Entry for a captured hold, into the gateway account's payment account."""
-	get_payment_entry = cast(
-		"Callable[..., Any]",
-		import_module("erpnext.accounts.doctype.payment_entry.payment_entry").get_payment_entry,
-	)
+	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
 	payment_account = frappe.db.get_value("Payment Gateway Account", auction.payment_gateway_account, "payment_account")
-	entry: Any = get_payment_entry(
-		settlement.doctype, settlement.name, party_amount=flt(amount), bank_account=payment_account
+	entry = get_payment_entry(
+		settlement.doctype,
+		settlement.name,
+		party_amount=flt(amount),
+		bank_account=cast("str | None", payment_account),
 	)
 	entry.reference_no = transaction_id
 	entry.reference_date = nowdate()
@@ -117,15 +118,13 @@ def request_payment(auction: Auction, settlement: Settlement, buyer_email: str) 
 	"""A Payment Request for what is still owed, emailed to the buyer, when the auction names a gateway."""
 	if not auction.payment_gateway_account or outstanding(settlement) <= 0:
 		return None
-	make_payment_request = cast(
-		"Callable[..., Any]",
-		import_module("erpnext.accounts.doctype.payment_request.payment_request").make_payment_request,
-	)
+	from erpnext.accounts.doctype.payment_request.payment_request import make_payment_request
+
 	# Not order_type="Shopping Cart": that is the webshop checkout's mode, which also commits and turns the
 	# current HTTP response into a redirect to the gateway. ERPNext's own email is muted because it renders the
 	# order as a PDF attachment inside the submit, so a print failure would fail the settlement; notify sends
 	# the app's own template instead.
-	request: Any = make_payment_request(
+	request = make_payment_request(
 		dt=settlement.doctype,
 		dn=settlement.name,
 		payment_gateway_account=auction.payment_gateway_account,

@@ -12,6 +12,8 @@ from frappe import _
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
+	from erpnext.accounts.doctype.payment_request.payment_request import PaymentRequest
 
 SETTINGS = "Auction Settings"
 # Auction Settings field -> the template the app ships (auction/fixtures/email_template.json).
@@ -25,7 +27,7 @@ def template_for(which: tuple[str, str]) -> str:
 
 
 def send(
-	which: tuple[str, str], recipient: str, context: dict[str, Any], reference_doctype: str, reference_name: str
+	which: tuple[str, str], recipient: str, context: dict[str, object], reference_doctype: str, reference_name: str
 ) -> None:
 	"""Renders the template with `context` and queues it to `recipient`, referenced to the document."""
 	render_template = cast("Callable[..., str]", frappe.render_template)
@@ -48,21 +50,21 @@ def send(
 		)
 
 
-def payment_request(request: Any) -> None:
+def payment_request(request: PaymentRequest) -> None:
 	"""The link to pay, to the Payment Request's recipient. Settlement runs as Administrator, so ERPNext's
 	default recipient (the order's owner) would be Administrator; the request names the buyer."""
-	context = {
-		"doc": frappe.get_doc(request.reference_doctype, request.reference_name),
+	context: dict[str, object] = {
+		"doc": frappe.get_doc(cast("str", request.reference_doctype), cast("str", request.reference_name)),
 		"payment_request": request,
 		"payment_url": request.payment_url or "",
 	}
-	send(PAYMENT_REQUEST, request.email_to, context, request.doctype, request.name)
+	send(PAYMENT_REQUEST, cast("str", request.email_to), context, request.doctype, cast("str", request.name))
 
 
 def offer_declined(auction: Auction, bid_name: str) -> None:
 	"""Tells a bidder their pending offer was declined, by staff or because the lot sold."""
 	from frappe.utils import get_url
 
-	bid: Any = frappe.get_doc("Auction Bid", bid_name)
-	context = {"doc": bid, "auction": auction, "auction_url": get_url(f"/{auction.route}")}
+	bid = cast("AuctionBid", frappe.get_doc("Auction Bid", bid_name))
+	context: dict[str, object] = {"doc": bid, "auction": auction, "auction_url": get_url(f"/{auction.route}")}
 	send(OFFER_DECLINED, str(bid.bidder), context, str(bid.doctype), str(bid.name))

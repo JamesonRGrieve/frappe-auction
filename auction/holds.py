@@ -46,7 +46,7 @@ def provider_for(payment_gateway_account: str | None) -> Any | None:
 		return None
 	from payments.utils import get_payment_gateway_controller
 
-	controller = get_payment_gateway_controller(gateway)
+	controller = get_payment_gateway_controller(cast("str", gateway))
 	if all(callable(getattr(controller, method, None)) for method in HOLD_METHODS):
 		return controller
 	from auction.gateways import adapter_for

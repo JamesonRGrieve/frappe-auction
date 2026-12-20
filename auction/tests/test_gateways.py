@@ -166,13 +166,15 @@ def graphql(query: str, variables: dict[str, object], data: dict[str, object]) -
 	)
 
 
+def braintree_adapter(*exchanges: dict[str, object]) -> tuple[braintree.BraintreeHolds, Replay]:
+	replay = Replay(*exchanges)
+	controller = Controller("Braintree Settings", {"private_key": "bt_private"}, public_key="bt_public", use_sandbox=1)
+	return braintree.BraintreeHolds(controller, transport=replay), replay
+
+
 class BraintreeTest(unittest.TestCase):
 	def adapter(self, *exchanges: dict[str, object]) -> tuple[braintree.BraintreeHolds, Replay]:
-		replay = Replay(*exchanges)
-		controller = Controller(
-			"Braintree Settings", {"private_key": "bt_private"}, public_key="bt_public", use_sandbox=1
-		)
-		return braintree.BraintreeHolds(controller, transport=replay), replay
+		return braintree_adapter(*exchanges)
 
 	def test_the_page_gets_a_client_token(self) -> None:
 		adapter, replay = self.adapter(
@@ -243,13 +245,17 @@ def nvp(method: str, reply: dict[str, str], **fields: str) -> dict[str, object]:
 	)
 
 
+def paypal_adapter(*exchanges: dict[str, object]) -> tuple[paypal.PayPalHolds, Replay]:
+	replay = Replay(*exchanges)
+	controller = Controller(
+		"PayPal Settings", {"api_password": "api_pass"}, api_username="api_user", signature="sig", paypal_sandbox=1
+	)
+	return paypal.PayPalHolds(controller, transport=replay), replay
+
+
 class PayPalTest(unittest.TestCase):
 	def adapter(self, *exchanges: dict[str, object]) -> tuple[paypal.PayPalHolds, Replay]:
-		replay = Replay(*exchanges)
-		controller = Controller(
-			"PayPal Settings", {"api_password": "api_pass"}, api_username="api_user", signature="sig", paypal_sandbox=1
-		)
-		return paypal.PayPalHolds(controller, transport=replay), replay
+		return paypal_adapter(*exchanges)
 
 	def test_the_page_sends_the_buyer_to_approve_an_authorization(self) -> None:
 		adapter, replay = self.adapter(
@@ -321,11 +327,15 @@ class PayPalTest(unittest.TestCase):
 RAZORPAY_AUTH = ("rzp_test_key", "rzp_secret")
 
 
+def razorpay_adapter(*exchanges: dict[str, object]) -> tuple[razorpay.RazorpayHolds, Replay]:
+	replay = Replay(*exchanges)
+	controller = Controller("Razorpay Settings", {"api_secret": "rzp_secret"}, api_key="rzp_test_key")
+	return razorpay.RazorpayHolds(controller, transport=replay), replay
+
+
 class RazorpayTest(unittest.TestCase):
 	def adapter(self, *exchanges: dict[str, object]) -> tuple[razorpay.RazorpayHolds, Replay]:
-		replay = Replay(*exchanges)
-		controller = Controller("Razorpay Settings", {"api_secret": "rzp_secret"}, api_key="rzp_test_key")
-		return razorpay.RazorpayHolds(controller, transport=replay), replay
+		return razorpay_adapter(*exchanges)
 
 	def test_the_page_creates_an_uncaptured_order(self) -> None:
 		order = {"id": "order_A1", "entity": "order", "amount": 5000, "currency": "INR", "status": "created"}
@@ -399,13 +409,12 @@ class RefusalsTest(unittest.TestCase):
 		rejected: dict[str, object] = {
 			"authorizePaymentMethod": {"transaction": {"id": "txn-x", "status": "GATEWAY_REJECTED"}},
 		}
-		adapter, _ = BraintreeTest.adapter(self, graphql(braintree.AUTHORIZE, variables, rejected))
+		adapter, _ = braintree_adapter(graphql(braintree.AUTHORIZE, variables, rejected))
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold(), {"nonce": "nonce-1"})
 
 	def test_paypal_refuses_an_http_error_a_failed_payment_and_an_unheld_one(self) -> None:
-		adapter, _ = PayPalTest.adapter(
-			self,
+		adapter, _ = paypal_adapter(
 			exchange(
 				"POST",
 				paypal.SANDBOX[0],
@@ -430,7 +439,7 @@ class RefusalsTest(unittest.TestCase):
 			urlencode({"ACK": "Failure", "L_ERRORCODE0": "10417"}),
 			data={"METHOD": "DoExpressCheckoutPayment", **PAYPAL_CREDENTIALS, **payment},
 		)
-		adapter, _ = PayPalTest.adapter(self, failed)
+		adapter, _ = paypal_adapter(failed)
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold("EC-1AB"), {"token": "EC-1AB", "PayerID": "PAYER1"})
 		unheld = nvp(
@@ -438,12 +447,12 @@ class RefusalsTest(unittest.TestCase):
 			{"PAYMENTINFO_0_TRANSACTIONID": "SALE-1", "PAYMENTINFO_0_PENDINGREASON": "none"},
 			**payment,
 		)
-		adapter, _ = PayPalTest.adapter(self, unheld)
+		adapter, _ = paypal_adapter(unheld)
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold("EC-1AB"), {"token": "EC-1AB", "PayerID": "PAYER1"})
 
 	def test_razorpay_refuses_a_confirm_without_an_order_or_a_payment(self) -> None:
-		adapter, _ = RazorpayTest.adapter(self)
+		adapter, _ = razorpay_adapter()
 		with self.assertRaises(HoldRefused):
 			adapter.confirm(hold(None, currency="INR"), {"razorpay_payment_id": "pay_B2"})
 		with self.assertRaises(HoldRefused):
@@ -492,7 +501,7 @@ class PaymobTest(unittest.TestCase):
 		self.addCleanup(patcher.stop)
 
 	def test_the_page_registers_one_order_and_a_payment_key_on_the_auth_integration(self) -> None:
-		order = {
+		order: dict[str, object] = {
 			"auth_token": "tok-1",
 			"delivery_needed": "false",
 			"amount_cents": "5000",
