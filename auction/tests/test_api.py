@@ -5,7 +5,7 @@ of an unknown document type. The Auction controller's own refusals are in its te
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
 import frappe
@@ -13,11 +13,12 @@ from auction import api, engine, holds, rules
 from auction.gateways import adapter_for
 from auction.gateways.stripe import StripeHolds
 from auction.tests.gateway_replay import Controller
-from auction.tests.test_engine import AuctionTestCase, FakeGateway, ensure_gateway_account, user
+from auction.tests.test_engine import AuctionTestCase, Doc, FakeGateway, ensure_gateway_account, user
 from auction.tests.test_pages import render_page
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from auction.settlement import Lot
 
 FORBIDDEN = 403
 
@@ -30,7 +31,7 @@ class ApiTestCase(AuctionTestCase):
 	def as_buyer(self, buyer: str) -> None:
 		frappe.set_user(user(buyer))
 
-	def rows(self, auction: Any, buyer: str) -> list[str]:
+	def rows(self, auction: Doc, buyer: str) -> list[str]:
 		return frappe.get_all(
 			"Auction Bid",
 			filters={"auction": auction.name, "bidder": user(buyer)},
@@ -89,7 +90,7 @@ class TestBuyerMethods(ApiTestCase):
 
 
 class TestSellerMethods(ApiTestCase):
-	def offer(self, auction: Any, buyer: str, amount: str = "50") -> str:
+	def offer(self, auction: Doc, buyer: str, amount: str = "50") -> str:
 		self.as_buyer(buyer)
 		api.make_offer(auction.name, amount)
 		frappe.set_user("Administrator")
@@ -194,4 +195,4 @@ class TestSettlement(AuctionTestCase):
 		from auction import settlement
 
 		with self.assertRaisesRegex(ValueError, "Unknown Settle As"):
-			settlement.create(frappe._dict(settle_as="Delivery Note"), "_Test Customer", 1, 1)
+			settlement.create(cast("Lot", frappe._dict(settle_as="Delivery Note")), "_Test Customer", 1, 1)

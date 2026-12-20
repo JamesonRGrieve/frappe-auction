@@ -16,7 +16,7 @@ from auction.gateways import braintree, paymob, paypal, razorpay
 from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text, minor_units
 from auction.gateways.stripe import API as STRIPE
 from auction.gateways.stripe import StripeHolds
-from auction.tests.gateway_replay import Controller, Replay, exchange
+from auction.tests.gateway_replay import Controller, Exchange, Replay, exchange
 
 STRIPE_SECRET = "sk_test_auction"
 STRIPE_AUTH = {"Authorization": f"Bearer {STRIPE_SECRET}"}
@@ -61,7 +61,7 @@ def intent(status: str, amount: int = 5000, bid: str = "bid-1", **extra: object)
 
 
 class StripeTest(unittest.TestCase):
-	def adapter(self, *exchanges: dict[str, object]) -> tuple[StripeHolds, Replay]:
+	def adapter(self, *exchanges: Exchange) -> tuple[StripeHolds, Replay]:
 		replay = Replay(*exchanges)
 		controller = Controller("Stripe Settings", {"secret_key": STRIPE_SECRET}, publishable_key="pk_test_auction")
 		return StripeHolds(controller, transport=replay), replay
@@ -156,7 +156,7 @@ BRAINTREE_AUTH = {
 }
 
 
-def graphql(query: str, variables: dict[str, object], data: dict[str, object]) -> dict[str, object]:
+def graphql(query: str, variables: dict[str, object], data: dict[str, object]) -> Exchange:
 	return exchange(
 		"POST",
 		braintree.SANDBOX,
@@ -166,14 +166,14 @@ def graphql(query: str, variables: dict[str, object], data: dict[str, object]) -
 	)
 
 
-def braintree_adapter(*exchanges: dict[str, object]) -> tuple[braintree.BraintreeHolds, Replay]:
+def braintree_adapter(*exchanges: Exchange) -> tuple[braintree.BraintreeHolds, Replay]:
 	replay = Replay(*exchanges)
 	controller = Controller("Braintree Settings", {"private_key": "bt_private"}, public_key="bt_public", use_sandbox=1)
 	return braintree.BraintreeHolds(controller, transport=replay), replay
 
 
 class BraintreeTest(unittest.TestCase):
-	def adapter(self, *exchanges: dict[str, object]) -> tuple[braintree.BraintreeHolds, Replay]:
+	def adapter(self, *exchanges: Exchange) -> tuple[braintree.BraintreeHolds, Replay]:
 		return braintree_adapter(*exchanges)
 
 	def test_the_page_gets_a_client_token(self) -> None:
@@ -236,7 +236,7 @@ class BraintreeTest(unittest.TestCase):
 PAYPAL_CREDENTIALS = {"VERSION": paypal.VERSION, "USER": "api_user", "PWD": "api_pass", "SIGNATURE": "sig"}
 
 
-def nvp(method: str, reply: dict[str, str], **fields: str) -> dict[str, object]:
+def nvp(method: str, reply: dict[str, str], **fields: str) -> Exchange:
 	return exchange(
 		"POST",
 		paypal.SANDBOX[0],
@@ -245,7 +245,7 @@ def nvp(method: str, reply: dict[str, str], **fields: str) -> dict[str, object]:
 	)
 
 
-def paypal_adapter(*exchanges: dict[str, object]) -> tuple[paypal.PayPalHolds, Replay]:
+def paypal_adapter(*exchanges: Exchange) -> tuple[paypal.PayPalHolds, Replay]:
 	replay = Replay(*exchanges)
 	controller = Controller(
 		"PayPal Settings", {"api_password": "api_pass"}, api_username="api_user", signature="sig", paypal_sandbox=1
@@ -254,7 +254,7 @@ def paypal_adapter(*exchanges: dict[str, object]) -> tuple[paypal.PayPalHolds, R
 
 
 class PayPalTest(unittest.TestCase):
-	def adapter(self, *exchanges: dict[str, object]) -> tuple[paypal.PayPalHolds, Replay]:
+	def adapter(self, *exchanges: Exchange) -> tuple[paypal.PayPalHolds, Replay]:
 		return paypal_adapter(*exchanges)
 
 	def test_the_page_sends_the_buyer_to_approve_an_authorization(self) -> None:
@@ -327,14 +327,14 @@ class PayPalTest(unittest.TestCase):
 RAZORPAY_AUTH = ("rzp_test_key", "rzp_secret")
 
 
-def razorpay_adapter(*exchanges: dict[str, object]) -> tuple[razorpay.RazorpayHolds, Replay]:
+def razorpay_adapter(*exchanges: Exchange) -> tuple[razorpay.RazorpayHolds, Replay]:
 	replay = Replay(*exchanges)
 	controller = Controller("Razorpay Settings", {"api_secret": "rzp_secret"}, api_key="rzp_test_key")
 	return razorpay.RazorpayHolds(controller, transport=replay), replay
 
 
 class RazorpayTest(unittest.TestCase):
-	def adapter(self, *exchanges: dict[str, object]) -> tuple[razorpay.RazorpayHolds, Replay]:
+	def adapter(self, *exchanges: Exchange) -> tuple[razorpay.RazorpayHolds, Replay]:
 		return razorpay_adapter(*exchanges)
 
 	def test_the_page_creates_an_uncaptured_order(self) -> None:
@@ -471,11 +471,11 @@ PAYMOB_TRANSACTION = {
 }
 
 
-def paymob_token() -> dict[str, object]:
+def paymob_token() -> Exchange:
 	return exchange("POST", f"{paymob.API}/auth/tokens", {"token": "tok-1"}, json={"api_key": "pm_key"})
 
 
-def paymob_key(order_id: int) -> dict[str, object]:
+def paymob_key(order_id: int) -> Exchange:
 	billing = {**dict.fromkeys(paymob.BILLING_FIELDS, "NA"), "email": "ann@example.com"}
 	body = {
 		"auth_token": "tok-1",
@@ -490,7 +490,7 @@ def paymob_key(order_id: int) -> dict[str, object]:
 
 
 class PaymobTest(unittest.TestCase):
-	def adapter(self, *exchanges: dict[str, object]) -> tuple[paymob.PaymobHolds, Replay]:
+	def adapter(self, *exchanges: Exchange) -> tuple[paymob.PaymobHolds, Replay]:
 		replay = Replay(*exchanges)
 		controller = Controller("Paymob Settings", {"api_key": "pm_key"}, iframe="321")
 		return paymob.PaymobHolds(controller, transport=replay), replay

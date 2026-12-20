@@ -6,7 +6,10 @@ authorize a card payment and capture it later. Keyed by the gateway's settings D
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+	from auction.gateways.base import HoldProvider, Settings
 
 ADAPTERS: dict[str, str] = {
 	"Stripe Settings": "auction.gateways.stripe.StripeHolds",
@@ -23,8 +26,8 @@ CANT_HOLD: dict[str, str] = {
 }
 
 
-def adapter_for(controller: Any) -> Any | None:
+def adapter_for(controller: Settings) -> HoldProvider | None:
 	import frappe
 
 	path = ADAPTERS.get(controller.doctype)
-	return frappe.get_attr(path)(controller) if path else None
+	return cast("HoldProvider", frappe.get_attr(path)(controller)) if path else None

@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-from typing import Any
+from typing import cast
 
-from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text
+from auction.gateways.base import GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text, pick
 
 PRODUCTION = "https://payments.braintree-api.com/graphql"
 SANDBOX = "https://payments.sandbox.braintree-api.com/graphql"
@@ -33,7 +33,7 @@ class BraintreeHolds(HoldAdapter):
 	max_hold_days = 7
 	page_template = "templates/includes/auction_hold/braintree.html"
 
-	def _query(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+	def _query(self, query: str, variables: dict[str, object] | None = None) -> dict[str, object]:
 		keys = f"{self.controller.public_key}:{self.secret('private_key')}".encode()
 		body = self.call(
 			"POST",
@@ -42,11 +42,13 @@ class BraintreeHolds(HoldAdapter):
 			json={"query": query, "variables": variables or {}},
 		)
 		if body.get("errors"):
-			raise GatewayError(f"BraintreeHolds: {body['errors'][0].get('message', 'error')}")
-		return body["data"]
+			raise GatewayError(
+				f"BraintreeHolds: {cast('list[dict[str, object]]', body['errors'])[0].get('message', 'error')}"
+			)
+		return cast("dict[str, object]", body["data"])
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
-		return {"client_token": self._query(CLIENT_TOKEN)["createClientToken"]["clientToken"]}, None
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
+		return {"client_token": pick(self._query(CLIENT_TOKEN), "createClientToken", "clientToken")}, None
 
 	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		nonce = payload.get("nonce")
@@ -64,10 +66,10 @@ class BraintreeHolds(HoldAdapter):
 			)
 		except GatewayError as error:
 			raise HoldRefused("Your card didn't authorize the amount.") from error
-		transaction = data["authorizePaymentMethod"]["transaction"]
+		transaction = cast("dict[str, object]", pick(data, "authorizePaymentMethod", "transaction"))
 		if transaction["status"] != AUTHORIZED:
 			raise HoldRefused("Your card didn't authorize the amount.")
-		return transaction["id"]
+		return cast("str", transaction["id"])
 
 	def release_hold(self, hold_reference: str) -> None:
 		self._query(REVERSE, {"input": {"referenceId": hold_reference}})
@@ -77,4 +79,4 @@ class BraintreeHolds(HoldAdapter):
 			CAPTURE,
 			{"input": {"transactionId": hold_reference, "transaction": {"amount": decimal_text(amount, currency)}}},
 		)
-		return data["captureTransaction"]["transaction"]["id"]
+		return cast("str", pick(data, "captureTransaction", "transaction", "id"))

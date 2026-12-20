@@ -23,21 +23,24 @@ on_authorized, on_failed, return_url) -> str``
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import frappe
+from auction.gateways.base import HoldRequest, hold_page_url
 from frappe import _
 from frappe.utils import flt, get_url
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from auction.engine import BidRow
+	from auction.gateways.base import HoldProvider, Settings
 
 HOLD_METHODS = ("get_hold_url", "release_hold", "capture_hold")
 ON_AUTHORIZED = "auction.engine.hold_authorized"
 ON_FAILED = "auction.engine.hold_failed"
 
 
-def provider_for(payment_gateway_account: str | None) -> Any | None:
+def provider_for(payment_gateway_account: str | None) -> HoldProvider | None:
 	"""The gateway controller behind a Payment Gateway Account, if it can hold payments."""
 	if not payment_gateway_account:
 		return None
@@ -48,13 +51,13 @@ def provider_for(payment_gateway_account: str | None) -> Any | None:
 
 	controller = get_payment_gateway_controller(cast("str", gateway))
 	if all(callable(getattr(controller, method, None)) for method in HOLD_METHODS):
-		return controller
+		return cast("HoldProvider", controller)
 	from auction.gateways import adapter_for
 
-	return adapter_for(controller)
+	return adapter_for(cast("Settings", controller))
 
 
-def require_provider(payment_gateway_account: str | None) -> Any:
+def require_provider(payment_gateway_account: str | None) -> HoldProvider:
 	provider = provider_for(payment_gateway_account)
 	if provider is None:
 		frappe.throw(
@@ -65,7 +68,7 @@ def require_provider(payment_gateway_account: str | None) -> Any:
 	return provider
 
 
-def request(auction: Auction, row: Any) -> str:
+def request(auction: Auction, row: BidRow) -> str:
 	"""The page where the buyer authorizes this row's hold."""
 	provider = require_provider(auction.payment_gateway_account)
 	return provider.get_hold_url(
@@ -87,13 +90,13 @@ def release(auction: Auction, hold_reference: str) -> None:
 
 
 def capture(auction: Auction, hold_reference: str, amount: Decimal) -> str:
-	return require_provider(auction.payment_gateway_account).capture_hold(hold_reference, flt(amount), auction.currency)
+	return require_provider(auction.payment_gateway_account).capture_hold(
+		hold_reference, flt(amount), cast("str", auction.currency)
+	)
 
 
-def hold_request(auction: Auction, row: Any) -> Any:
+def hold_request(auction: Auction, row: BidRow) -> HoldRequest:
 	"""The row's hold as an adapter sees it (``auction.gateways.base.HoldRequest``)."""
-	from auction.gateways.base import HoldRequest, hold_page_url
-
 	return HoldRequest(
 		name=row.name,
 		amount=Decimal(str(flt(row.hold_amount))),

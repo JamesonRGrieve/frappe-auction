@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import frappe
 from auction import notify
@@ -17,6 +17,35 @@ from frappe.utils import flt, nowdate
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+	from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
+
+	class Lot(Protocol):
+		"""What `create` reads of an auction (read-only, so a test's stand-in fits by a cast)."""
+
+		@property
+		def settle_as(self) -> str | None: ...
+
+		@property
+		def item(self) -> str | None: ...
+
+		@property
+		def warehouse(self) -> str | None: ...
+
+		@property
+		def company(self) -> str | None: ...
+
+		@property
+		def currency(self) -> str | None: ...
+
+		@property
+		def taxes_and_charges(self) -> str | None: ...
+
+	class Gettable(Protocol):
+		"""A document or a query row: `get` reads either."""
+
+		def get(self, key: str, /) -> object: ...
+
 
 SALES_ORDER = "Sales Order"
 SALES_INVOICE = "Sales Invoice"
@@ -34,13 +63,15 @@ class Settlement:
 		return "sales_invoice" if self.doctype == SALES_INVOICE else "sales_order"
 
 
-def create(auction: Any, customer: str, qty: Decimal | float, rate: Decimal | float) -> tuple[Settlement, Any]:
+def create(
+	auction: Lot, customer: str, qty: Decimal | float, rate: Decimal | float
+) -> tuple[Settlement, SalesOrder | SalesInvoice]:
 	"""The buyer's submitted order or invoice for `qty` of the auction's item at `rate`."""
 	doctype = auction.settle_as or SALES_ORDER
 	if doctype not in SETTLE_AS:
 		raise ValueError(f"Unknown Settle As {doctype!r}")
 	today = nowdate()
-	item: dict[str, Any] = {
+	item: dict[str, object] = {
 		"item_code": auction.item,
 		"qty": flt(qty),
 		"rate": flt(rate),
@@ -49,10 +80,10 @@ def create(auction: Any, customer: str, qty: Decimal | float, rate: Decimal | fl
 	}
 	# Another app carries its own data onto the line (consignment: the listed row), `fn(auction, line)`; auction
 	# imports none of them.
-	get_attr = cast("Callable[[str], Callable[..., Any]]", frappe.get_attr)
+	get_attr = cast("Callable[[str], Callable[[Lot, dict[str, object]], object]]", frappe.get_attr)
 	for path in cast("list[str]", frappe.get_hooks("auction_order_line")):
 		get_attr(path)(auction, item)
-	doc: dict[str, Any] = {
+	doc: dict[str, object] = {
 		"doctype": doctype,
 		"company": auction.company,
 		"customer": customer,
@@ -66,10 +97,10 @@ def create(auction: Any, customer: str, qty: Decimal | float, rate: Decimal | fl
 	else:
 		# Stock leaves with a Delivery Note, as it does after a Sales Order.
 		doc |= {"posting_date": today, "due_date": today, "update_stock": 0}
-	document: Any = frappe.get_doc(doc)
+	document = cast("SalesOrder | SalesInvoice", frappe.get_doc(doc))
 	if auction.taxes_and_charges:
 		get_taxes_and_charges = cast(
-			"Callable[..., Any]",
+			"Callable[[str, str], object]",
 			import_module("erpnext.controllers.accounts_controller").get_taxes_and_charges,
 		)
 		document.taxes_and_charges = auction.taxes_and_charges
@@ -97,21 +128,21 @@ def book_payment(auction: Auction, settlement: Settlement, amount: Decimal | flo
 	return str(entry.name)
 
 
-def payable(document: Any) -> float:
+def payable(document: Gettable) -> float:
 	"""What the buyer owes for a sale document: its rounded total when rounding is on, as ERPNext bills it."""
-	return flt(document.get("rounded_total")) or flt(document.get("grand_total"))
+	return flt(cast("float", document.get("rounded_total"))) or flt(cast("float", document.get("grand_total")))
 
 
 def outstanding(settlement: Settlement) -> float:
 	if settlement.doctype == SALES_INVOICE:
 		return flt(frappe.db.get_value(SALES_INVOICE, settlement.name, "outstanding_amount"))
 	order = cast(
-		"dict[str, Any]",
+		"dict[str, object]",
 		frappe.db.get_value(
 			SALES_ORDER, settlement.name, ["rounded_total", "grand_total", "advance_paid"], as_dict=True
 		),
 	)
-	return payable(order) - flt(order["advance_paid"])
+	return payable(order) - flt(cast("float", order["advance_paid"]))
 
 
 def request_payment(auction: Auction, settlement: Settlement, buyer_email: str) -> str | None:

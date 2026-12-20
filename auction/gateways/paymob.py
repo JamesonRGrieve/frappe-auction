@@ -11,7 +11,7 @@ amount_cents)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import cast
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
 
@@ -47,7 +47,7 @@ class PaymobHolds(HoldAdapter):
 	page_template = "templates/includes/auction_hold/paymob.html"
 
 	def token(self) -> str:
-		return self.call("POST", f"{API}/auth/tokens", json={"api_key": self.secret("api_key")})["token"]
+		return cast("str", self.call("POST", f"{API}/auth/tokens", json={"api_key": self.secret("api_key")})["token"])
 
 	def order(self, hold: HoldRequest, token: str, cents: str, currency: str) -> str:
 		"""One order per bid: a reloaded page gets a new payment key for the order it already has."""
@@ -64,7 +64,7 @@ class PaymobHolds(HoldAdapter):
 		order = self.call("POST", f"{API}/ecommerce/orders", headers={"Authorization": token}, json=body)
 		return str(order["id"])
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
 		integration = hold_integration()
 		if not integration:
 			raise HoldRefused("This shop's Paymob account isn't set up to hold card payments.")

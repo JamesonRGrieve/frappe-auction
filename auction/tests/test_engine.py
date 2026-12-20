@@ -6,6 +6,7 @@ because importing it builds ERPNext's test records (company, customer group, ter
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
@@ -19,6 +20,11 @@ from frappe.utils import now_datetime
 
 if TYPE_CHECKING:
 	from auction.auction.doctype.auction.auction import Auction
+	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
+	from auction.engine import BidRow, Payload
+
+# A Document the test has just made or loaded, whose `name` it knows is set (the stubs type it `str | None`).
+type Doc = Any
 
 COMPANY = "_Test Company"
 LOT = "_Test Auction Lot"
@@ -84,8 +90,8 @@ class AuctionTestCase(ERPNextTestSuite):
 			ensure_buyer(buyer)
 		frappe.db.commit()
 
-	def make(self, auction_type: str, **values: Any) -> Any:
-		doc: dict[str, Any] = {
+	def make(self, auction_type: str, **values: object) -> Doc:
+		doc: dict[str, object] = {
 			"doctype": "Auction",
 			"title": f"Test {auction_type} lot",
 			"item": LOT,
@@ -111,13 +117,13 @@ class AuctionTestCase(ERPNextTestSuite):
 		doc |= values
 		return frappe.get_doc(doc).insert(ignore_permissions=True)
 
-	def bid(self, auction: Any, buyer: str, amount: str, at: datetime | None = None) -> dict[str, Any]:
+	def bid(self, auction: Doc, buyer: str, amount: str, at: datetime | None = None) -> Payload:
 		return engine.place_bid(auction.name, amount, user(buyer), at or self.now)
 
-	def reload(self, auction: Any) -> Any:
+	def reload(self, auction: Doc) -> Doc:
 		return frappe.get_doc("Auction", auction.name)
 
-	def order(self, name: str) -> Any:
+	def order(self, name: str) -> Doc:
 		order = frappe.get_doc("Sales Order", name)
 		self.assertEqual(order.docstatus, 1)
 		self.assertEqual(len(order.items), 1)
@@ -322,7 +328,7 @@ class TestUniform(AuctionTestCase):
 
 
 class TestBestOffer(AuctionTestCase):
-	def offers(self, auction: Any) -> dict[str, str]:
+	def offers(self, auction: Doc) -> dict[str, str]:
 		rows = frappe.get_all(
 			"Auction Bid",
 			filters={"auction": auction.name, "bid_type": engine.OFFER},
@@ -401,12 +407,12 @@ class FakeGateway:
 	max_hold_days = 7
 
 	def __init__(self) -> None:
-		self.requested: dict[str, dict[str, Any]] = {}
+		self.requested: dict[str, dict[str, object]] = {}
 		self.released: list[str] = []
 		self.captured: list[tuple[str, float]] = []
 
-	def get_hold_url(self, **kwargs: Any) -> str:
-		self.requested[kwargs["reference_docname"]] = kwargs
+	def get_hold_url(self, **kwargs: object) -> str:
+		self.requested[cast("str", kwargs["reference_docname"])] = kwargs
 		return f"https://gateway.test/hold/{kwargs['reference_docname']}"
 
 	def release_hold(self, hold_reference: str) -> None:
@@ -448,12 +454,12 @@ class TestHolds(AuctionTestCase):
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
-	def held(self, auction_type: str, **values: Any) -> Any:
+	def held(self, auction_type: str, **values: object) -> Doc:
 		return self.make(
 			auction_type, payment_timing=engine.AUTHORIZE_AT_BID, payment_gateway_account=self.account, **values
 		)
 
-	def row(self, auction: Any, buyer: str) -> Any:
+	def row(self, auction: Doc, buyer: str) -> Doc:
 		names = frappe.get_all(
 			"Auction Bid",
 			filters={"auction": auction.name, "bidder": user(buyer)},
@@ -462,7 +468,7 @@ class TestHolds(AuctionTestCase):
 		)
 		return frappe.get_doc("Auction Bid", names[0])
 
-	def authorize(self, auction: Any, buyer: str, at: datetime | None = None) -> Any:
+	def authorize(self, auction: Doc, buyer: str, at: datetime | None = None) -> Doc:
 		row = self.row(auction, buyer)
 		engine.hold_authorized(row.name, f"ref-{buyer}", at or self.now)
 		return frappe.get_doc("Auction Bid", row.name)
@@ -566,7 +572,9 @@ class TestHolds(AuctionTestCase):
 				self.bid(auction, "ann", "50")
 				second = self.row(auction, "ann")
 				second.db_set("hold_reference", "pi_ann")
-				replay.pending[0]["response"]["metadata"]["auction_bid"] = second.name
+				cast("dict[str, dict[str, object]]", replay.pending[0]["response"])["metadata"]["auction_bid"] = (
+					second.name
+				)
 				self.assertTrue(api.confirm_hold(second.name)["ok"])
 			finally:
 				frappe.set_user("Administrator")
@@ -583,7 +591,7 @@ class TestHolds(AuctionTestCase):
 			with self.assertRaisesRegex(frappe.ValidationError, "can't hold"):
 				self.held(rules.ENGLISH)
 
-	def authorized_ann(self) -> tuple[Any, Any]:
+	def authorized_ann(self) -> tuple[Doc, Doc]:
 		auction = self.held(rules.ENGLISH)
 		self.bid(auction, "ann", "20")
 		return auction, self.authorize(auction, "ann")
@@ -625,10 +633,10 @@ class TestSettleAs(AuctionTestCase):
 	def test_order_line_hooks_shape_the_winners_line(self) -> None:
 		original = frappe.get_hooks
 
-		def hooks(hook: str | None = None, *args: Any, **kwargs: Any) -> Any:
+		def hooks(hook: str | None = None, *args: object, **kwargs: object) -> object:
 			if hook == "auction_order_line":
 				return ["auction.tests.test_engine.describe_line"]
-			return original(hook, *args, **kwargs)
+			return cast("Callable[..., object]", original)(hook, *args, **kwargs)
 
 		auction = self.make(rules.ENGLISH, settle_as="Sales Invoice")
 		self.bid(auction, "ann", "40")
@@ -643,12 +651,12 @@ class TestSettleAs(AuctionTestCase):
 		self.assertEqual(frappe.db.get_value("Sales Invoice", state["sales_invoice"], "docstatus"), 1)
 
 
-def describe_line(auction: Any, line: dict[str, Any]) -> None:
+def describe_line(auction: Doc, line: dict[str, object]) -> None:
 	"""An `auction_order_line` hook as another app registers it."""
 	line["description"] = f"{auction.name} from the hook"
 
 
-def payment_requests(reference: str) -> list[Any]:
+def payment_requests(reference: str) -> list[Doc]:
 	return frappe.get_all(
 		"Payment Request",
 		filters={"reference_name": reference, "docstatus": 1},
@@ -773,7 +781,7 @@ class TestOfferDeclinedEmail(AuctionTestCase):
 		super().setUp()
 		ensure_outgoing_email_account()
 
-	def offer(self, auction: Any, buyer: str) -> str:
+	def offer(self, auction: Doc, buyer: str) -> str:
 		return frappe.get_all("Auction Bid", filters={"auction": auction.name, "bidder": user(buyer)}, pluck="name")[0]
 
 	def test_the_shipped_templates_are_installed(self) -> None:
@@ -819,7 +827,7 @@ class TestRunnerUp(AuctionTestCase):
 		ensure_outgoing_email_account()
 		self.closed: datetime = self.now + 2 * HOUR
 
-	def sold(self, *bids: tuple[str, str], **values: Any) -> Any:
+	def sold(self, *bids: tuple[str, str], **values: object) -> Doc:
 		"""An English lot that gives its winner a day to pay, closed after `bids`."""
 		values = {"pay_within_hours": 24, "payment_gateway_account": ensure_gateway_account()} | values
 		auction = self.make(rules.ENGLISH, **values)
@@ -828,7 +836,7 @@ class TestRunnerUp(AuctionTestCase):
 		engine.close(auction.name, self.closed)
 		return self.reload(auction)
 
-	def row(self, auction: Any, buyer: str) -> Any:
+	def row(self, auction: Doc, buyer: str) -> Doc:
 		return frappe.get_all(
 			"Auction Bid",
 			filters={"auction": auction.name, "bidder": user(buyer)},
@@ -940,7 +948,7 @@ class TestBlindBids(AuctionTestCase):
 		super().setUp()
 		ensure_seller()
 
-	def seen_by(self, viewer: str, *auctions: Any) -> set[str]:
+	def seen_by(self, viewer: str, *auctions: Doc) -> set[str]:
 		frappe.set_user(viewer)
 		try:
 			names = [auction.name for auction in auctions]
@@ -970,7 +978,7 @@ class TestBlindBids(AuctionTestCase):
 		self.bid(sealed, "ann", "50")
 		row = frappe.get_doc("Auction Bid", {"auction": sealed.name})
 		# frappe.has_permission answers for Administrator before any hook runs, so the hook is called directly.
-		self.assertIs(permissions.auction_bid_has_permission(row, "read", "Administrator"), True)
+		self.assertIs(permissions.auction_bid_has_permission(cast("AuctionBid", row), "read", "Administrator"), True)
 
 
 class TestOpenAndClose(AuctionTestCase):
@@ -1049,7 +1057,7 @@ class TestEngineEdges(AuctionTestCase):
 	def test_a_row_of_an_unknown_type_is_a_bug(self) -> None:
 		auction = self.make(rules.ENGLISH)
 		with self.assertRaisesRegex(ValueError, "Unknown Auction Bid type"):
-			engine._check(auction, frappe._dict(bid_type="Raffle Ticket"))
+			engine._check(auction, cast("BidRow", frappe._dict(bid_type="Raffle Ticket")))
 
 	def test_a_hold_report_for_a_missing_row_is_not_found(self) -> None:
 		with self.assertRaises(frappe.DoesNotExistError):

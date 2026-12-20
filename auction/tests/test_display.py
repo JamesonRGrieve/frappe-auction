@@ -6,7 +6,7 @@ history, and the desk's live figures for staff only."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -15,10 +15,13 @@ from auction.tests.test_engine import HOUR, LOT, AuctionTestCase, user
 from auction.tests.test_pages import render_page
 from frappe.utils import get_system_timezone
 
+if TYPE_CHECKING:
+	from auction.engine import Payload
+
 PICTURE = "/files/auction-lot.png"
 
 
-def state(**values: Any) -> dict[str, Any]:
+def state(**values: object) -> Payload:
 	base = {
 		"auction_type": rules.ENGLISH,
 		"currency": "INR",
@@ -50,7 +53,7 @@ class TestSiteTime(AuctionTestCase):
 
 
 class TestLot(AuctionTestCase):
-	def item_has(self, **values: Any) -> None:
+	def item_has(self, **values: object) -> None:
 		old = cast("dict[str, object]", frappe.db.get_value("Item", LOT, list(values), as_dict=True))
 		frappe.db.set_value("Item", LOT, values)
 		self.addCleanup(frappe.db.set_value, "Item", LOT, dict(old))

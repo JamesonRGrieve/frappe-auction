@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -16,6 +16,8 @@ from frappe import _
 from frappe.utils import fmt_money, format_datetime, get_datetime, get_system_timezone
 
 if TYPE_CHECKING:
+	from collections.abc import Mapping
+
 	from auction.auction.doctype.auction.auction import Auction
 
 
@@ -55,13 +57,13 @@ def lot_description(auction: Auction) -> str | None:
 	return cast("str | None", auction.description or frappe.db.get_value("Item", auction.item, "description") or None)
 
 
-def headline(state: dict[str, Any]) -> dict[str, str]:
+def headline(state: Mapping[str, object]) -> dict[str, str]:
 	"""The price line, the note under it and the time line of `engine.public_state`, as the page's script
 	writes them on its first render."""
-	currency = state["currency"]
+	currency = cast("str", state["currency"])
 
-	def money(value: Any) -> str:
-		return "" if value is None else fmt_money(value, currency=currency)
+	def money(value: object) -> str:
+		return "" if value is None else fmt_money(cast("float", value), currency=currency)
 
 	bids = _("{0} bids").format(state["bid_count"])
 	kind = state["auction_type"]
@@ -86,11 +88,11 @@ def headline(state: dict[str, Any]) -> dict[str, str]:
 		note = _("{0} left").format(left) + f" · {_('floor')} {money(state['floor_price'])}"
 
 	if state["status"] in ("Sold", "Unsold"):
-		time = _(state["status"])
+		time = _(cast("str", state["status"]))
 	elif state["seconds_to_start"]:
-		time = _("Starts in") + " " + rules.duration_text(state["seconds_to_start"])
+		time = _("Starts in") + " " + rules.duration_text(cast("int", state["seconds_to_start"]))
 	elif state["seconds_to_end"]:
-		time = _("Ends in") + " " + rules.duration_text(state["seconds_to_end"])
+		time = _("Ends in") + " " + rules.duration_text(cast("int", state["seconds_to_end"]))
 	else:
 		time = _("Closing…")
 	return {"price": price, "note": note, "time": time}

@@ -5,11 +5,14 @@ everyone but System Managers. The engine reads with ``frappe.get_all`` and isn't
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 
 import frappe
 from auction.engine import CLOSED_STATUSES
 from auction.rules import BLIND_FORMATS
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
 
 SEES_SEALED_BIDS = "System Manager"
 
@@ -31,14 +34,14 @@ def auction_bid_query(user: str | None = None) -> str:
 	)
 
 
-def auction_bid_has_permission(doc: Any, ptype: str | None = None, user: str | None = None) -> bool:
+def auction_bid_has_permission(doc: AuctionBid, ptype: str | None = None, user: str | None = None) -> bool:
 	"""False for a blind auction's row before its close. True otherwise: a has_permission hook can only deny,
 	so True leaves the decision to the roles (and any falsy value, None included, would deny)."""
 	del ptype
 	if _sees_everything(user):
 		return True
 	raw = cast(
-		"tuple[Any, Any] | None",
+		"tuple[str | None, str | None] | None",
 		frappe.db.get_value("Auction", doc.auction, ["auction_type", "status"]),
 	)
 	auction_type, status = raw or (None, None)

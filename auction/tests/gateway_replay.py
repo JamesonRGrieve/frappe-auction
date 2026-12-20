@@ -6,32 +6,42 @@ Response bodies follow each gateway's published API reference; ids and amounts a
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TypedDict
 
 
 class Response:
-	def __init__(self, status: int, body: Any) -> None:
+	def __init__(self, status: int, body: object) -> None:
 		self.status_code = status
 		self._body = body
 		# NVP gateways answer with a form-encoded string, the rest with JSON.
 		self.text: str = body if isinstance(body, str) else json.dumps(body)
 		self.content: bytes = self.text.encode() if body is not None else b""
 
-	def json(self) -> Any:
+	def json(self) -> object:
 		return self._body
 
 
-def exchange(method: str, url: str, response: Any, status: int = 200, **expected: Any) -> dict[str, Any]:
+class Exchange(TypedDict):
+	"""A call the gateway expects and the answer it gives."""
+
+	method: str
+	url: str
+	status: int
+	response: object
+	expected: dict[str, object]
+
+
+def exchange(method: str, url: str, response: object, status: int = 200, **expected: object) -> Exchange:
 	"""`expected` holds the request parts the call must carry (data, json, params, headers, auth)."""
 	return {"method": method, "url": url, "status": status, "response": response, "expected": expected}
 
 
 class Replay:
-	def __init__(self, *exchanges: dict[str, Any]) -> None:
-		self.pending: list[dict[str, Any]] = list(exchanges)
-		self.sent: list[dict[str, Any]] = []
+	def __init__(self, *exchanges: Exchange) -> None:
+		self.pending: list[Exchange] = list(exchanges)
+		self.sent: list[dict[str, object]] = []
 
-	def __call__(self, method: str, url: str, timeout: float | None = None, **request: Any) -> Response:
+	def __call__(self, method: str, url: str, timeout: float | None = None, **request: object) -> Response:
 		assert timeout, "every gateway call is bounded by a timeout"
 		self.sent.append({"method": method, "url": url, **request})
 		for index, candidate in enumerate(self.pending):
@@ -49,10 +59,14 @@ class Replay:
 class Controller:
 	"""A gateway settings document as an adapter reads it: plain fields, and passwords through get_password."""
 
-	def __init__(self, doctype: str, passwords: dict[str, str], **fields: Any) -> None:
+	def __init__(self, doctype: str, passwords: dict[str, str], **fields: object) -> None:
 		self.doctype = doctype
 		self._passwords = passwords
 		self.__dict__.update(fields)
 
+	def __getattr__(self, name: str) -> object:
+		raise AttributeError(name)
+
 	def get_password(self, fieldname: str, raise_exception: bool = True) -> str | None:
+		del raise_exception
 		return self._passwords.get(fieldname)

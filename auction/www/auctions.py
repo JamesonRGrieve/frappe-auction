@@ -4,12 +4,15 @@ price, bid count and time left as its own page shows them."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, cast
 
 import frappe
 from auction import display, engine, stores
 from auction.engine import CLOSED_STATUSES
 from frappe import _
+
+if TYPE_CHECKING:
+	from auction.auction.doctype.auction.auction import Auction
 
 no_cache = 1
 
@@ -22,10 +25,10 @@ def get_context(context: frappe._dict[str, object]) -> None:
 		pluck="name",
 		order_by="ends_at asc",
 	)
-	context.auctions = [_card(frappe.get_doc("Auction", name)) for name in names]
+	context.auctions = [_card(cast("Auction", frappe.get_doc("Auction", name))) for name in names]
 
 
-def _card(auction: Any) -> frappe._dict[str, object]:
+def _card(auction: Auction) -> frappe._dict[str, object]:
 	state = engine.public_state(auction, frappe.session.user)
 	return frappe._dict(
 		title=auction.title,

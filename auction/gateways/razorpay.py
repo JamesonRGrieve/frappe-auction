@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Mapping
-from typing import Any
+from typing import cast
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
 
@@ -22,9 +22,9 @@ class RazorpayHolds(HoldAdapter):
 	page_template = "templates/includes/auction_hold/razorpay.html"
 
 	def _auth(self) -> tuple[str, str]:
-		return (self.controller.api_key, self.secret("api_secret"))
+		return (cast("str", self.controller.api_key), self.secret("api_secret"))
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
 		order = self.call(
 			"POST",
 			f"{API}/orders",
@@ -45,7 +45,7 @@ class RazorpayHolds(HoldAdapter):
 			"description": hold.description,
 			"email": hold.payer_email,
 		}
-		return page, order["id"]
+		return page, cast("str", order["id"])
 
 	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		payment_id = payload.get("razorpay_payment_id") or ""
@@ -76,4 +76,4 @@ class RazorpayHolds(HoldAdapter):
 			auth=self._auth(),
 			json={"amount": minor_units(amount, currency), "currency": currency.upper()},
 		)
-		return payment["id"]
+		return cast("str", payment["id"])

@@ -6,7 +6,7 @@ https://docs.stripe.com/payments/place-a-hold-on-a-payment-method"""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import cast
 
 from auction.gateways.base import HoldAdapter, HoldRefused, HoldRequest, minor_units
 
@@ -23,10 +23,10 @@ class StripeHolds(HoldAdapter):
 	def _headers(self) -> dict[str, str]:
 		return {"Authorization": f"Bearer {self.secret('secret_key')}"}
 
-	def _intent(self, intent_id: str) -> dict[str, Any]:
+	def _intent(self, intent_id: str) -> dict[str, object]:
 		return self.call("GET", f"{API}/payment_intents/{intent_id}", headers=self._headers())
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
 		intent = self._intent(hold.reference) if hold.reference else None
 		if not intent or intent.get("status") not in REUSABLE:
 			intent = self.call(
@@ -43,9 +43,10 @@ class StripeHolds(HoldAdapter):
 					"metadata[auction_bid]": hold.name,
 				},
 			)
-		return {"publishable_key": self.controller.publishable_key, "client_secret": intent["client_secret"]}, intent[
-			"id"
-		]
+		return {
+			"publishable_key": self.controller.publishable_key,
+			"client_secret": intent["client_secret"],
+		}, cast("str", intent["id"])
 
 	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str:
 		if not hold.reference:
@@ -58,7 +59,7 @@ class StripeHolds(HoldAdapter):
 			or cast("dict[str, object]", intent.get("metadata") or {}).get("auction_bid") != hold.name
 		):
 			raise HoldRefused("The authorization doesn't match this bid.")
-		return intent["id"]
+		return cast("str", intent["id"])
 
 	def release_hold(self, hold_reference: str) -> None:
 		self.call("POST", f"{API}/payment_intents/{hold_reference}/cancel", headers=self._headers())
@@ -70,4 +71,4 @@ class StripeHolds(HoldAdapter):
 			headers=self._headers(),
 			data={"amount_to_capture": minor_units(amount, currency)},
 		)
-		return intent.get("latest_charge") or intent["id"]
+		return cast("str", intent.get("latest_charge") or intent["id"])

@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Protocol, cast
 from urllib.parse import quote
 
 import requests
@@ -37,7 +37,58 @@ ZERO_DECIMAL_CURRENCIES = frozenset(
 	}
 )
 
-Transport = Callable[..., Any]
+
+class Reply(Protocol):
+	"""What an adapter reads of a transport's response (``requests.Response`` has all of it)."""
+
+	@property
+	def status_code(self) -> int: ...
+
+	@property
+	def content(self) -> bytes: ...
+
+	@property
+	def text(self) -> str: ...
+
+	def json(self) -> object: ...
+
+
+Transport = Callable[..., Reply]
+
+
+class Settings(Protocol):
+	"""A gateway's settings document as an adapter reads it: its passwords, and whichever plain fields it keeps."""
+
+	doctype: str
+
+	get_password: Callable[..., str | None]
+
+	def __getattr__(self, name: str) -> object: ...
+
+
+class HoldProvider(Protocol):
+	"""What `auction.holds` and the hold page ask of a gateway: an adapter here, or a controller with these methods."""
+
+	max_hold_days: int
+	page_template: str
+
+	def get_hold_url(self, **kwargs: object) -> str: ...
+
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]: ...
+
+	def confirm(self, hold: HoldRequest, payload: Mapping[str, str]) -> str: ...
+
+	def release_hold(self, hold_reference: str) -> None: ...
+
+	def capture_hold(self, hold_reference: str, amount: float, currency: str) -> str: ...
+
+
+def pick(data: Mapping[str, object], *path: str) -> object:
+	"""``data[path[0]][path[1]]...``: a missing key raises KeyError, as indexing does."""
+	value = cast("object", data)
+	for key in path:
+		value = cast("Mapping[str, object]", value)[key]
+	return value
 
 
 class HoldRefused(Exception):
@@ -86,25 +137,25 @@ class HoldAdapter:
 	max_hold_days: int
 	page_template: str
 
-	def __init__(self, controller: Any, transport: Transport = requests.request) -> None:
+	def __init__(self, controller: Settings, transport: Transport = requests.request) -> None:
 		self.controller = controller
 		self.transport = transport
 
-	def get_hold_url(self, **kwargs: Any) -> str:
-		return hold_page_url(kwargs["reference_docname"])
+	def get_hold_url(self, **kwargs: object) -> str:
+		return hold_page_url(cast("str", kwargs["reference_docname"]))
 
 	def secret(self, fieldname: str) -> str:
 		return self.controller.get_password(fieldname=fieldname, raise_exception=False) or ""
 
-	def call(self, method: str, url: str, **kwargs: Any) -> Any:
+	def call(self, method: str, url: str, **kwargs: object) -> dict[str, object]:
 		response = self.transport(method, url, timeout=TIMEOUT_SECONDS, **kwargs)
 		if response.status_code >= 400:
 			raise GatewayError(f"{type(self).__name__}: {method} {url.split('?')[0]} answered {response.status_code}")
-		return response.json() if response.content else {}
+		return cast("dict[str, object]", response.json() if response.content else {})
 
 	# The gateway's calls.
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
 		"""What the hold page's template needs, and a reference to remember for `confirm` (or None)."""
 		raise NotImplementedError
 

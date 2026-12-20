@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import frappe
 from auction import rules
 from auction.tests.test_engine import HOUR, AuctionTestCase
@@ -12,7 +10,7 @@ from auction.tests.test_engine import HOUR, AuctionTestCase
 
 class TestTerms(AuctionTestCase):
 	def test_each_bad_term_is_refused_with_its_reason(self) -> None:
-		cases: list[tuple[str, dict[str, Any], str]] = [
+		cases: list[tuple[str, dict[str, object], str]] = [
 			(rules.ENGLISH, {"ends_at": self.now - 2 * HOUR}, "Ends At must be after"),
 			(rules.ENGLISH, {"quantity": 0}, "Quantity must be more"),
 			(rules.ENGLISH, {"settle_as": "Delivery Note"}, "Settle As must be"),

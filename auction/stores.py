@@ -8,7 +8,7 @@ app installs on a site without the webshop and gains the field when the webshop 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import frappe
 from frappe import _
@@ -34,7 +34,7 @@ def current_store() -> str | None:
 	return get_current_store()
 
 
-def filters() -> dict[str, Any]:
+def filters() -> dict[str, object]:
 	"""Auction list filters for this request: its store's auctions only, when a store serves it."""
 	store = current_store()
 	return {FIELD: store} if store else {}

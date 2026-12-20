@@ -7,7 +7,6 @@ https://developer.paypal.com/api/nvp-soap/do-capture-nvp/"""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 from urllib.parse import parse_qs, urlencode
 
 from auction.gateways.base import TIMEOUT_SECONDS, GatewayError, HoldAdapter, HoldRefused, HoldRequest, decimal_text
@@ -46,7 +45,7 @@ class PayPalHolds(HoldAdapter):
 			raise GatewayError(f"PayPalHolds: {method} failed ({reply.get('L_ERRORCODE0', '?')})")
 		return reply
 
-	def page_context(self, hold: HoldRequest) -> tuple[dict[str, Any], str | None]:
+	def page_context(self, hold: HoldRequest) -> tuple[dict[str, object], str | None]:
 		back = f"{hold.hold_url}&paypal=return"
 		reply = self._nvp(
 			"SetExpressCheckout",

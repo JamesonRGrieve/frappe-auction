@@ -27,8 +27,79 @@ from frappe import _
 from frappe.utils import cint, flt, fmt_money, get_datetime, now_datetime
 
 if TYPE_CHECKING:
+	from collections.abc import Mapping
+	from typing import Protocol, TypedDict
+
 	from auction.auction.doctype.auction.auction import Auction
 	from auction.auction.doctype.auction_bid.auction_bid import AuctionBid
+
+	class BidRow(Protocol):
+		"""An Auction Bid as the engine reads it: a new row (a `frappe._dict`), a query row (also a `_dict`) or the
+		document. `amount` and `qty` are Any because they are Decimal in a new row and float in a stored one."""
+
+		name: str
+		bid_type: str
+		bidder: str
+		customer: str | None
+		amount: Any
+		qty: Any
+		hold_status: str | None
+		hold_reference: str | None
+		hold_amount: float | None
+		offer_status: str | None
+
+		get: Callable[[str], object]
+
+		db_set: Callable[..., None]
+
+	class BidQueryRow(TypedDict):
+		"""The columns of `ROW_FIELDS`, as `frappe.get_all` returns them."""
+
+		name: str
+		bid_type: str
+		bidder: str
+		customer: str | None
+		amount: float
+		qty: float
+		placed_at: datetime
+		offer_status: str | None
+		is_winner: int
+		units_won: float
+		hold_status: str | None
+		hold_reference: str | None
+		hold_amount: float
+
+	class HoldQueryRow(TypedDict):
+		"""The columns `_release_holds` and `_set_pending_offers` select."""
+
+		name: str
+		hold_status: str | None
+		hold_reference: str | None
+
+	class HoldState(TypedDict):
+		status: str | None
+		error: str | None
+
+	class LatestHold(TypedDict):
+		"""The columns `_latest_hold` selects."""
+
+		hold_status: str | None
+		hold_error: str | None
+
+	class Party(Protocol):
+		"""What `customer_for` reads of the webshop's party."""
+
+		doctype: str
+		name: str
+
+	class Terms(TypedDict):
+		start: Decimal
+		increment: Decimal
+		reserve: Decimal | None
+
+
+# A page payload, read by key: the keys a format doesn't have are left out, so one shape can't name them all.
+type Payload = dict[str, Any]
 
 SCHEDULED = "Scheduled"
 OPEN = "Open"
@@ -82,8 +153,8 @@ def _optional_money(value: object) -> Decimal | None:
 	return money(value) if value else None
 
 
-def _qty(value: Any) -> Decimal:
-	return Decimal(str(flt(value)))
+def _qty(value: object) -> Decimal:
+	return Decimal(str(flt(cast("float", value))))
 
 
 def _units(value: object) -> Decimal:
@@ -93,8 +164,8 @@ def _units(value: object) -> Decimal:
 		raise BidRejected(_("Choose at least one unit.")) from error
 
 
-def _dt(value: Any) -> datetime:
-	return cast("datetime", get_datetime(value))
+def _dt(value: object) -> datetime:
+	return get_datetime(cast("str | datetime | None", value))
 
 
 def _locked(name: str) -> Auction:
@@ -120,10 +191,10 @@ ROW_FIELDS = [
 ]
 
 
-def _bid_rows(name: str, bid_type: str = BID) -> list[dict[str, Any]]:
+def _bid_rows(name: str, bid_type: str = BID) -> list[BidQueryRow]:
 	"""The rows of one type that count: every one but those awaiting or failing a hold."""
 	return cast(
-		"list[dict[str, Any]]",
+		"list[BidQueryRow]",
 		frappe.get_all(
 			"Auction Bid",
 			filters={"auction": name, "bid_type": bid_type, "hold_status": ["not in", UNCOUNTED_HOLDS]},
@@ -133,7 +204,7 @@ def _bid_rows(name: str, bid_type: str = BID) -> list[dict[str, Any]]:
 	)
 
 
-def _as_bid(row: Any) -> Bid:
+def _as_bid(row: BidQueryRow | BidRow) -> Bid:
 	"""``row`` is a query row or an Auction Bid document; ``get`` reads both."""
 	return Bid(
 		bidder=str(row.get("bidder")),
@@ -155,7 +226,7 @@ def recount(auction_name: str) -> None:
 	frappe.db.set_value("Auction", auction_name, "bid_count", count, update_modified=False)
 
 
-def _update(auction: Auction, **values: Any) -> None:
+def _update(auction: Auction, **values: object) -> None:
 	frappe.db.set_value("Auction", str(auction.name), values)
 	auction.update(values)
 
@@ -190,7 +261,7 @@ def customer_for(user: str) -> str:
 		return customers[0]
 	if "webshop" in frappe.get_installed_apps():
 		get_party = cast(
-			"Callable[[str], Any]",
+			"Callable[[str], Party | None]",
 			import_module("webshop.webshop.shopping_cart.cart").get_party,
 		)
 		party = get_party(user)
@@ -199,7 +270,7 @@ def customer_for(user: str) -> str:
 	raise BidRejected(_("Your account can't buy yet. Please contact us."))
 
 
-def _terms(auction: Auction) -> dict[str, Any]:
+def _terms(auction: Auction) -> Terms:
 	return {
 		"start": money(auction.start_price or 0),
 		"increment": money(auction.bid_increment or 0),
@@ -236,7 +307,7 @@ def units_left(auction: Auction) -> Decimal:
 # Checks. Each runs when a row is made, and again when its hold is authorized.
 
 
-def _check(auction: Auction, row: Any) -> None:
+def _check(auction: Auction, row: BidRow) -> None:
 	"""Refuses a row the auction can't take now, judged against the rows that count."""
 	if row.bid_type == BID:
 		bids = _bids(str(auction.name))
@@ -279,21 +350,24 @@ def _offer_decision(auction: Auction, amount: Decimal) -> str:
 # Making rows.
 
 
-def _make_row(auction: Auction, user: str, amount: Decimal, qty: Decimal, now: datetime, bid_type: str) -> Any:
+def _make_row(auction: Auction, user: str, amount: Decimal, qty: Decimal, now: datetime, bid_type: str) -> BidRow:
 	"""A row as it will be stored, checked before anything is written."""
-	row: Any = frappe._dict(
-		bid_type=bid_type,
-		bidder=user,
-		customer=customer_for(user),
-		amount=amount,
-		qty=qty,
-		placed_at=now,
+	row = cast(
+		"BidRow",
+		frappe._dict(
+			bid_type=bid_type,
+			bidder=user,
+			customer=customer_for(user),
+			amount=amount,
+			qty=qty,
+			placed_at=now,
+		),
 	)
 	_check(auction, row)
 	return row
 
 
-def _submit_row(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
+def _submit_row(auction: Auction, row: BidRow, now: datetime) -> Payload:
 	"""Stores a checked row. After Close: it takes effect now. Authorize at Bid: it waits for its hold, and the
 	result carries the page where the buyer authorizes it."""
 	held = holds_payment(auction)
@@ -301,18 +375,18 @@ def _submit_row(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
 		{
 			"doctype": "Auction Bid",
 			"auction": auction.name,
-			**row,
+			**cast("Mapping[str, object]", row),
 			"hold_status": AWAITING if held else NOT_REQUIRED,
 			"hold_amount": row.amount * row.qty if held else 0,
 		}
 	).insert(ignore_permissions=True)
 	if held:
-		return public_state(auction, row.bidder, now) | {"authorize_url": holds.request(auction, doc)}
-	result = _apply(auction, doc, now)
+		return public_state(auction, row.bidder, now) | {"authorize_url": holds.request(auction, cast("BidRow", doc))}
+	result = _apply(auction, cast("BidRow", doc), now)
 	return public_state(auction, row.bidder, now) | result
 
 
-def place_bid(name: str, amount: Any, user: str, now: datetime | None = None, qty: Any = None) -> dict[str, Any]:
+def place_bid(name: str, amount: object, user: str, now: datetime | None = None, qty: object = None) -> Payload:
 	"""An English bid (the bidder's maximum), a Sealed bid, or a Uniform Price bid for `qty` units."""
 	now = now or now_datetime()
 	auction = _locked(name)
@@ -325,7 +399,7 @@ def place_bid(name: str, amount: Any, user: str, now: datetime | None = None, qt
 	return _submit_row(auction, _make_row(auction, user, money(amount), units, now, BID), now)
 
 
-def accept_price(name: str, qty: Any, user: str, now: datetime | None = None) -> dict[str, Any]:
+def accept_price(name: str, qty: object, user: str, now: datetime | None = None) -> Payload:
 	"""A Dutch purchase: `qty` units at the clock price of this moment."""
 	now = now or now_datetime()
 	auction = _locked(name)
@@ -336,7 +410,7 @@ def accept_price(name: str, qty: Any, user: str, now: datetime | None = None) ->
 	return _submit_row(auction, row, now)
 
 
-def buy_now(name: str, user: str, now: datetime | None = None) -> dict[str, Any]:
+def buy_now(name: str, user: str, now: datetime | None = None) -> Payload:
 	"""Ends an English, Sealed or Best Offer auction by buying the lot at its Buy It Now price."""
 	now = now or now_datetime()
 	auction = _locked(name)
@@ -345,7 +419,7 @@ def buy_now(name: str, user: str, now: datetime | None = None) -> dict[str, Any]
 	return _submit_row(auction, _make_row(auction, user, price, _qty(auction.quantity), now, BUY_NOW), now)
 
 
-def make_offer(name: str, amount: Any, user: str, now: datetime | None = None) -> dict[str, Any]:
+def make_offer(name: str, amount: object, user: str, now: datetime | None = None) -> Payload:
 	"""An offer below a Best Offer listing's asking price. It replaces the buyer's own pending offer, and is
 	accepted or declined at once when it crosses the seller's thresholds."""
 	now = now or now_datetime()
@@ -369,14 +443,14 @@ def hold_authorized(bid_name: str, hold_reference: str, now: datetime | None = N
 	# Judged while still uncounted, so the row isn't measured against itself.
 	try:
 		_require_open(auction, now)
-		_check(auction, row)
+		_check(auction, cast("BidRow", row))
 	except BidRejected as refused:
 		row.db_set({"hold_status": AUTHORIZED, "hold_reference": hold_reference})
-		_release(auction, row)
+		_release(auction, cast("BidRow", row))
 		row.db_set({"hold_status": FAILED, "hold_error": str(refused)})
 		return
 	row.db_set({"hold_status": AUTHORIZED, "hold_reference": hold_reference})
-	_apply(auction, row, now)
+	_apply(auction, cast("BidRow", row), now)
 
 
 def hold_failed(bid_name: str, reason: str) -> None:
@@ -396,14 +470,14 @@ def _awaiting(bid_name: str) -> tuple[Auction, AuctionBid | None]:
 	return auction, row if row.hold_status == AWAITING else None
 
 
-def _release(auction: Auction, row: Any) -> None:
+def _release(auction: Auction, row: BidRow) -> None:
 	"""Lets a row's hold go. A gateway that fails to release leaves the hold Authorized and an Error Log entry,
 	and doesn't undo the sale or close that released it. ``row`` is a query row or an Auction Bid document."""
 	if row.get("hold_status") != AUTHORIZED:
 		return
-	name = row.get("name")
+	name = cast("str", row.get("name"))
 	try:
-		holds.release(auction, row.get("hold_reference"))
+		holds.release(auction, cast("str", row.get("hold_reference")))
 	except Exception:
 		frappe.log_error(
 			title=f"Auction Bid {name}: releasing the hold failed",
@@ -415,22 +489,22 @@ def _release(auction: Auction, row: Any) -> None:
 
 
 def _release_holds(auction: Auction, keep: tuple[str, ...] = (), bidder: str | None = None) -> None:
-	filters: dict[str, Any] = {"auction": auction.name, "hold_status": AUTHORIZED}
+	filters: dict[str, object] = {"auction": auction.name, "hold_status": AUTHORIZED}
 	if bidder:
 		filters["bidder"] = bidder
 	rows = cast(
-		"list[dict[str, Any]]",
+		"list[HoldQueryRow]",
 		frappe.get_all("Auction Bid", filters=filters, fields=["name", "hold_status", "hold_reference"]),
 	)
 	for row in rows:
 		if str(row["name"]) not in keep:
-			_release(auction, row)
+			_release(auction, cast("BidRow", row))
 
 
 # Effects.
 
 
-def _apply(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
+def _apply(auction: Auction, row: BidRow, now: datetime) -> dict[str, str]:
 	"""Gives a checked row its effect. Returns what the buyer should be told beyond the page state (the
 	document a purchase made)."""
 	if row.bid_type == BID:
@@ -444,9 +518,9 @@ def _apply(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
 	return _apply_offer(auction, row, now)
 
 
-def _apply_bid(auction: Auction, row: Any, now: datetime) -> None:
+def _apply_bid(auction: Auction, row: BidRow, now: datetime) -> None:
 	bids = _bids(str(auction.name))
-	values: dict[str, Any] = {"bid_count": len(bids), "status": OPEN}
+	values: dict[str, object] = {"bid_count": len(bids), "status": OPEN}
 	if auction.auction_type == rules.ENGLISH:
 		before = english_standing(auction, [bid for bid in bids if bid != _as_bid(row)])
 		standing = english_standing(auction, bids)
@@ -458,12 +532,12 @@ def _apply_bid(auction: Auction, row: Any, now: datetime) -> None:
 	_update(auction, **values)
 
 
-def _apply_purchase(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
+def _apply_purchase(auction: Auction, row: BidRow, now: datetime) -> dict[str, str]:
 	units = _qty(row.qty)
 	made = settle(auction, row, units, money(row.amount))
 	frappe.db.set_value("Auction Bid", row.name, {"is_winner": 1, "units_won": units, made.field: made.name})
 	sold = _qty(auction.units_sold) + units
-	values: dict[str, Any] = {
+	values: dict[str, object] = {
 		"units_sold": sold,
 		"current_price": money(row.amount),
 		"bid_count": cint(auction.bid_count) + 1,
@@ -475,7 +549,7 @@ def _apply_purchase(auction: Auction, row: Any, now: datetime) -> dict[str, Any]
 	return {made.field: made.name}
 
 
-def _apply_offer(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
+def _apply_offer(auction: Auction, row: BidRow, now: datetime) -> dict[str, str]:
 	decision = _offer_decision(auction, money(row.amount))
 	_set_pending_offers(auction, rules.OFFER_REPLACED, bidder=row.bidder)
 	frappe.db.set_value("Auction Bid", row.name, "offer_status", decision)
@@ -489,7 +563,7 @@ def _apply_offer(auction: Auction, row: Any, now: datetime) -> dict[str, Any]:
 	return {}
 
 
-def _sell_lot(auction: Auction, row: Any, price: Decimal, now: datetime) -> settlement.Settlement:
+def _sell_lot(auction: Auction, row: BidRow, price: Decimal, now: datetime) -> settlement.Settlement:
 	"""Sells an English, Sealed or Best Offer lot to one buyer at `price`. Pending offers are declined, and
 	every other hold is released."""
 	made = settle(auction, row, _qty(auction.quantity), price)
@@ -509,17 +583,17 @@ def _sell_lot(auction: Auction, row: Any, price: Decimal, now: datetime) -> sett
 
 
 def _set_pending_offers(auction: Auction, status: str, bidder: str | None = None) -> None:
-	filters: dict[str, Any] = {"auction": auction.name, "bid_type": OFFER, "offer_status": rules.OFFER_PENDING}
+	filters: dict[str, object] = {"auction": auction.name, "bid_type": OFFER, "offer_status": rules.OFFER_PENDING}
 	if bidder:
 		filters["bidder"] = bidder
 	rows = cast(
-		"list[dict[str, Any]]",
+		"list[HoldQueryRow]",
 		frappe.get_all("Auction Bid", filters=filters, fields=["name", "hold_status", "hold_reference"]),
 	)
 	for pending in rows:
 		pending_name = str(pending["name"])
 		frappe.db.set_value("Auction Bid", pending_name, "offer_status", status)
-		_release(auction, pending)
+		_release(auction, cast("BidRow", pending))
 		if status == rules.OFFER_DECLINED:
 			notify.offer_declined(auction, pending_name)
 
@@ -543,13 +617,13 @@ def accept_offer(bid_name: str, now: datetime | None = None) -> str:
 	now = now or now_datetime()
 	auction, row = _pending_offer(bid_name)
 	row.db_set("offer_status", rules.OFFER_ACCEPTED)
-	return _sell_lot(auction, row, money(row.amount), now).name
+	return _sell_lot(auction, cast("BidRow", row), money(row.amount), now).name
 
 
 def decline_offer(bid_name: str) -> None:
 	auction, row = _pending_offer(bid_name)
 	row.db_set("offer_status", rules.OFFER_DECLINED)
-	_release(auction, row)
+	_release(auction, cast("BidRow", row))
 	notify.offer_declined(auction, cast("str", row.name))
 
 
@@ -584,14 +658,14 @@ def close(name: str, now: datetime | None = None) -> str:
 	winning = next(
 		row for row in rows if row["bidder"] == standing.leader and money(row["amount"]) == standing.leader_amount
 	)
-	_sell_lot(auction, winning, standing.price, now)
+	_sell_lot(auction, cast("BidRow", winning), standing.price, now)
 	_start_payment_clock(auction, now)
 	return SOLD
 
 
 def _unsold(auction: Auction, now: datetime, price: Decimal | None = None) -> str:
 	_release_holds(auction)
-	values: dict[str, Any] = {"status": UNSOLD, "closed_at": now}
+	values: dict[str, object] = {"status": UNSOLD, "closed_at": now}
 	if price is not None:
 		# Currency columns are NOT NULL: an auction with no bids keeps its price as it was.
 		values["current_price"] = price
@@ -612,7 +686,7 @@ def _close_uniform(auction: Auction, now: datetime) -> str:
 	winners: list[str] = []
 	for allocation in won:
 		row = next(r for r in rows if _as_bid(r) == allocation.bid)
-		made = settle(auction, row, allocation.units, price)
+		made = settle(auction, cast("BidRow", row), allocation.units, price)
 		frappe.db.set_value(
 			"Auction Bid", row["name"], {"is_winner": 1, "units_won": allocation.units, made.field: made.name}
 		)
@@ -643,7 +717,7 @@ def _current_settlement(auction: Auction) -> settlement.Settlement:
 	return settlement.Settlement(settlement.SALES_ORDER, str(auction.sales_order))
 
 
-def _runner_up(auction: Auction) -> tuple[Any, Decimal] | None:
+def _runner_up(auction: Auction) -> tuple[BidQueryRow, Decimal] | None:
 	"""The next bidder to offer the lot to, at their own highest bid: the highest bid from anyone who hasn't
 	already won and failed to pay, if it meets the start price and the reserve. Ties go to the earlier bid."""
 	defaulted = set(
@@ -687,7 +761,7 @@ def fall_back(name: str, now: datetime | None = None) -> str:
 		)
 		return "Part Paid"
 	winner = cast(
-		"list[dict[str, Any]]",
+		"list[HoldQueryRow]",
 		frappe.get_all(
 			"Auction Bid", filters={"auction": name, "is_winner": 1}, fields=["name", "hold_status", "hold_reference"]
 		),
@@ -695,7 +769,7 @@ def fall_back(name: str, now: datetime | None = None) -> str:
 	_as_administrator(lambda: settlement.cancel(made))
 	for row in winner:
 		frappe.db.set_value("Auction Bid", row["name"], {"is_winner": 0, "payment_defaulted": 1})
-		_release(auction, row)
+		_release(auction, cast("BidRow", row))
 	next_bid = _runner_up(auction)
 	if next_bid is None:
 		_update(
@@ -708,7 +782,7 @@ def fall_back(name: str, now: datetime | None = None) -> str:
 		)
 		return UNSOLD
 	row, price = next_bid
-	sold = settle(auction, row, _qty(auction.quantity), price)
+	sold = settle(auction, cast("BidRow", row), _qty(auction.quantity), price)
 	frappe.db.set_value("Auction Bid", row["name"], {"is_winner": 1, sold.field: sold.name})
 	_update(
 		auction,
@@ -735,15 +809,15 @@ def _as_administrator[T](action: Callable[[], T]) -> T:
 		frappe.set_user(user)
 
 
-def settle(auction: Auction, row: Any, qty: Decimal, rate: Decimal) -> settlement.Settlement:
+def settle(auction: Auction, row: BidRow, qty: Decimal, rate: Decimal) -> settlement.Settlement:
 	"""The buyer's submitted order or invoice. A held row's hold is captured (up to what it holds) and booked as
 	a Payment Entry; whatever is still owed gets a Payment Request when the auction names a gateway."""
 
 	def make() -> settlement.Settlement:
-		made, document = settlement.create(auction, row.customer, qty, rate)
+		made, document = settlement.create(auction, cast("str", row.customer), qty, rate)
 		if row.hold_status == AUTHORIZED:
 			amount = min(money(row.hold_amount), money(settlement.payable(document)))
-			transaction_id = holds.capture(auction, row.hold_reference, amount)
+			transaction_id = holds.capture(auction, cast("str", row.hold_reference), amount)
 			settlement.book_payment(auction, made, amount, transaction_id)
 			frappe.db.set_value("Auction Bid", row.name, "hold_status", CAPTURED)
 		settlement.request_payment(auction, made, row.bidder)
@@ -784,7 +858,7 @@ def open_and_close_due(now: datetime | None = None) -> None:
 		_each(name, lambda name=name: fall_back(name, now), "fallback to the next bidder failed")
 
 
-def _each(name: str, action: Callable[[], Any], failure: str) -> None:
+def _each(name: str, action: Callable[[], object], failure: str) -> None:
 	"""Runs one auction's scheduled step in its own transaction. A failure is rolled back and kept on the
 	auction as its settlement error, which stops the scheduler retrying it until someone clears it."""
 	try:
@@ -800,7 +874,7 @@ def _each(name: str, action: Callable[[], Any], failure: str) -> None:
 # What visitors see.
 
 
-def public_state(auction: Auction, user: str, now: datetime | None = None) -> dict[str, Any]:
+def public_state(auction: Auction, user: str, now: datetime | None = None) -> Payload:
 	"""What a visitor may see of an auction now. Sealed and Uniform Price bids stay hidden until the close;
 	nobody's identity, maximum or offer is shown except the visitor's own."""
 	now = now or now_datetime()
@@ -816,7 +890,7 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 	else:
 		status = "Closing"
 	signed_in = bool(user and user != "Guest")
-	state: dict[str, Any] = {
+	state: Payload = {
 		"name": auction.name,
 		"auction_type": auction.auction_type,
 		"status": status,
@@ -898,7 +972,7 @@ def public_state(auction: Auction, user: str, now: datetime | None = None) -> di
 HISTORY_LIMIT = 20
 
 
-def bid_history(auction: Auction, rows: list[dict[str, Any]], user: str | None) -> list[dict[str, Any]]:
+def bid_history(auction: Auction, rows: list[BidQueryRow], user: str | None) -> list[Payload]:
 	"""The lot's public history, newest first: on English each bid that moved the shown price or the lead, with
 	the price it showed and who led at it; on Dutch each purchase. Bidders are numbered in the order they first
 	took part, and the visitor's own entries are marked. Sealed, Uniform Price and Best Offer show none: their
@@ -907,14 +981,14 @@ def bid_history(auction: Auction, rows: list[dict[str, Any]], user: str | None) 
 	for row in rows:
 		labels.setdefault(str(row["bidder"]), len(labels) + 1)
 
-	def entry(bidder: str, placed: Any, price: Any, qty: Any = None) -> dict[str, Any]:
+	def entry(bidder: str, placed: datetime | str, price: object, qty: float | None = None) -> Payload:
 		return {
 			"at": display.site_time(placed),
 			"at_iso": display.instant(placed),
 			"bidder": _("Bidder {0}").format(labels[bidder]),
 			"yours": bidder == user,
-			"price": flt(price),
-			"price_text": fmt_money(price, currency=auction.currency),
+			"price": flt(cast("float", price)),
+			"price_text": fmt_money(cast("float", price), currency=auction.currency),
 			"qty": rules.units_text(_qty(qty)) if qty is not None else None,
 		}
 
@@ -932,10 +1006,10 @@ def bid_history(auction: Auction, rows: list[dict[str, Any]], user: str | None) 
 	return history[::-1][:HISTORY_LIMIT]
 
 
-def _latest_hold(auction: Auction, user: str) -> dict[str, Any] | None:
+def _latest_hold(auction: Auction, user: str) -> HoldState | None:
 	"""The visitor's newest row's hold, counted or not, so they see one that is waiting or failed."""
 	latest = cast(
-		"list[dict[str, Any]]",
+		"list[LatestHold]",
 		frappe.get_all(
 			"Auction Bid",
 			filters={"auction": auction.name, "bidder": user},
